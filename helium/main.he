@@ -1,19 +1,28 @@
 use cef
+use he_ring
 use gfx
 use os
-HOME := "https://duckduckgo.com/"
+HOME := "https:\x2F\x2Fduckduckgo.com/"
+HE_DEMO := "helium:\x2F\x2Fdemo"
 VK_A := [0x30, 0x0D, 0x1B, 0x08, 0x09, 0x20, 0xBD, 0xBB, 0xDB, 0xDD, 0xDC, 0, 0xBA, 0xDE, 0xC0, 0xBC, 0xBE, 0xBF, 0x14]
 VK_B := [0x2C, 0x91, 0x13, 0x2D, 0x24, 0x21, 0x2E, 0x23, 0x22, 0x27, 0x25, 0x28, 0x26]
 VK_C := [0x11, 0x10, 0x12, 0x5B, 0x11, 0x10, 0x12, 0x5C]
 vk(sc i32) int:
 	s := sc as int
 	if s >= 4 && s <= 29 { 0x41 + s - 4 } else if s >= 30 && s <= 38 { 0x31 + s - 30 } else if s >= 39 && s <= 57 { VK_A[s - 39] } else if s >= 58 && s <= 69 { 0x70 + s - 58 } else if s >= 70 && s <= 82 { VK_B[s - 70] } else if s >= 224 && s <= 231 { VK_C[s - 224] } else { 0 }
-flags(m i32, btn int) int: cef::mods(m & 1 != 0, m & 2 != 0, m & 4 != 0, m & 8 != 0, btn)
+flags(m i32, btn int) int: cef::mods((m & 1) != 0, (m & 2) != 0, (m & 4) != 0, (m & 8) != 0, btn)
 send_char(cp int, f int):
 	if cp > 0xFFFF { c := cp - 0x10000; cef::key(3, 0xD800 + (c >> 10), 0, f, 0xD800 + (c >> 10)); cef::key(3, 0xDC00 + (c & 0x3FF), 0, f, 0xDC00 + (c & 0x3FF)) } else { cef::key(3, cp, 0, f, cp) }
 shortcut(v int, m i32) bool:
-	alt := m & 4 != 0; ctrl := m & 2 != 0; shift := m & 1 != 0
-	if alt && v == 0x25 { cef::back(); true } else if alt && v == 0x27 { cef::forward(); true } else if v == 0x74 || ctrl && v == 0x52 { cef::reload(); true } else if ctrl && v == 0x54 { cef::open(HOME); true } else if ctrl && v == 0x09 { cef::cycle(if shift { -1 } else { 1 }); true } else { false }
+	alt := (m & 4) != 0; ctrl := (m & 2) != 0; shift := (m & 1) != 0
+	if alt && v == 0x25 { cef::back(); true } else if alt && v == 0x27 { cef::forward(); true } else if v == 0x74 || (ctrl && v == 0x52) { cef::reload(); true } else if ctrl && v == 0x54 { cef::open(HOME); true } else if ctrl && v == 0x47 { cef::open(HE_DEMO); true } else if ctrl && v == 0x09 { cef::cycle(if shift { -1 } else { 1 }); true } else { false }
+draw_ring_quad(rpipe gfx::Pipeline, rtex gfx::Texture, rsmp gfx::Sampler, sw int, sh int):
+	vx := max(0, min(he_ring::VP_X, sw)); vy := max(0, min(he_ring::VP_Y, sh))
+	vw := max(0, min(he_ring::VP_W, sw - vx)); vh := max(0, min(he_ring::VP_H, sh - vy))
+	if vw > 0 && vh > 0:
+		gfx::viewport(vx as f32, vy as f32, vw as f32, vh as f32); gfx::scissor(vx, vy, vw, vh)
+		gfx::bind(rpipe); gfx::bind_texture(1, 0, rtex, rsmp); gfx::draw(3)
+		gfx::viewport(0.0, 0.0, sw as f32, sh as f32); gfx::scissor(0, 0, sw, sh)
 main():
 	cef::boot()
 	a := args()
@@ -22,32 +31,46 @@ main():
 	stats := env("AB_STATS", sv) && sv.len > 0
 	if !gfx::open("Amni Browse", 1280, 800, (gfx::WINDOW_RESIZABLE | gfx::NO_VSYNC | gfx::PRESENT_ON_WORK) as int) { write_stderr("gfx: open failed\n"); return }
 	gfx::text_input(true)
-	sz ~= gfx::screen_size()
-	sc ~= gfx::display_scale()
+	sz ~= gfx::screen_size(); sc ~= gfx::display_scale()
 	if !cef::start(url, sz.x as int, sz.y as int, sc) { write_stderr("cef: start failed\n"); return }
 	for i 2..a.len { cef::open(a[i]) }
+	rv byte[>..] ~= []
+	if env("AB_HE_RING", rv) && rv.len > 0:
+		if he_ring::open_host(rv[..], he_ring::DEFAULT_SLAB) { he_ring::ATTACHED = true; he_ring::VP_W = sz.x as int; he_ring::VP_H = sz.y as int }
 	vs := embed_shader("vert", """
-        layout(location = 0) out vec2 v_uv;
-        void main() {
-            vec2 p = vec2(float((gl_VertexIndex << 1) & 2), float(gl_VertexIndex & 2));
-            v_uv = p;
-            gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
-        }
-        """)
+		layout(location = 0) out vec2 v_uv;
+		void main() {
+			vec2 p = vec2(float((gl_VertexIndex << 1) & 2), float(gl_VertexIndex & 2));
+			v_uv = p;
+			gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+		}
+		""")
 	fs := embed_shader("frag", """
-        layout(set = 2, binding = 0) uniform sampler2D tex;
-        layout(location = 0) in vec2 v_uv;
-        layout(location = 0) out vec4 result;
-        void main() {
-            ivec2 s = textureSize(tex, 0);
-            ivec2 q = ivec2(gl_FragCoord.xy);
-            result = (q.x < s.x && q.y < s.y) ? vec4(texelFetch(tex, q, 0).bgr, 1.0) : vec4(1.0);
-        }
-        """)
+		layout(set = 2, binding = 0) uniform sampler2D tex;
+		layout(location = 0) in vec2 v_uv;
+		layout(location = 0) out vec4 result;
+		void main() {
+			ivec2 s = textureSize(tex, 0);
+			ivec2 q = ivec2(gl_FragCoord.xy);
+			vec4 c = (q.x < s.x && q.y < s.y) ? texelFetch(tex, q, 0) : vec4(1.0);
+			result = vec4(c.bgr, c.a);
+		}
+		""")
+	rfs := embed_shader("frag", """
+		layout(set = 2, binding = 0) uniform sampler2D tex;
+		layout(location = 0) in vec2 v_uv;
+		layout(location = 0) out vec4 result;
+		void main() {
+			result = texture(tex, v_uv);
+		}
+		""")
 	pipe := gfx::pipeline(vs, fs)
+	pipe_blend := gfx::pipeline(vs, fs, gfx::PipelineDesc{blend: gfx::BLEND_ALPHA})
+	rpipe := gfx::pipeline(vs, rfs, gfx::PipelineDesc{blend: gfx::BLEND_ALPHA})
 	smp := gfx::sampler(gfx::NEAREST, gfx::CLAMP)
-	tex ~= gfx::Texture{0}
-	tw ~= 0; th ~= 0; btn ~= 0; mx ~= 0.0 as f32; my ~= 0.0 as f32; redraw ~= true
+	rsmp := gfx::sampler(gfx::LINEAR, gfx::CLAMP)
+	tex ~= gfx::Texture{0}; rtex ~= gfx::Texture{0}
+	tw ~= 0; th ~= 0; rtw ~= 0; rth ~= 0; btn ~= 0; mx ~= 0.0 as f32; my ~= 0.0 as f32; redraw ~= true
 	t0 ~= clock_ns(); nf ~= 0; np ~= cef::PAINTS; kt ~= 0; ks ~= 0; km ~= 0; kn ~= 0; drew ~= false; pt ~= 0; pn ~= 0
 	while true:
 		t1 := clock_ns()
@@ -76,26 +99,38 @@ main():
 		ns := gfx::screen_size(); nk := gfx::display_scale()
 		if ns.x != sz.x || ns.y != sz.y || nk != sc { sz = ns; sc = nk; cef::resize(sz.x as int, sz.y as int, sc); redraw = true }
 		cef::pump()
+		if cef::HELIUM_NEW { he_ring::attach_url(cef::HELIUM_URL[..], cef::ACTIVE, sz.x as int, sz.y as int); cef::HELIUM_NEW = false; redraw = true }
+		he_ring::poll()
+		if he_ring::DEMO_MODE { he_ring::step_demo() }
 		fresh := cef::DIRTY && cef::PAGE_W > 0
 		if fresh:
 			if cef::PAGE_W != tw || cef::PAGE_H != th:
 				if tex.id != 0 { gfx::release(tex) }
 				tex = gfx::texture2d(cef::PAGE_W, cef::PAGE_H); tw = cef::PAGE_W; th = cef::PAGE_H
-			gfx::update_texture(tex, cef::PAGE[..])
-			cef::DIRTY = false
+			gfx::update_texture(tex, cef::PAGE[..]); cef::DIRTY = false
+		rfresh := he_ring::VP_DIRTY && he_ring::viewport_tex_w() > 0 && he_ring::viewport_tex_h() > 0
+		if rfresh:
+			rw := he_ring::viewport_tex_w(); rh := he_ring::viewport_tex_h()
+			if rw != rtw || rh != rth:
+				if rtex.id != 0 { gfx::release(rtex) }
+				rtex = gfx::texture2d(rw, rh); rtw = rw; rth = rh
+			vb := he_ring::viewport_bytes(); gfx::update_texture(rtex, vb[..]); he_ring::VP_DIRTY = false
 		if cef::TITLE_NEW { gfx::set_title(concat(cef::TITLE[..], " - Amni Browse")); cef::TITLE_NEW = false }
-		if fresh || redraw:
+		if fresh || rfresh || redraw:
 			redraw = false
 			if gfx::begin_screen(float4{1.0, 1.0, 1.0, 1.0}):
-				if tw > 0 { gfx::bind(pipe); gfx::bind_texture(1, 0, tex, smp); gfx::draw(3) }
-				gfx::end_pass()
-				nf += 1; drew = true
-		else:
-			sleep_ms(1)
+				sw := sz.x as int; sh := sz.y as int
+				show_ring := he_ring::ATTACHED && rtw > 0 && (he_ring::ATTACH_TAB < 0 || he_ring::ATTACH_TAB == cef::ACTIVE)
+				if show_ring && he_ring::VP_LAYER == 1 { draw_ring_quad(rpipe, rtex, rsmp, sw, sh) }
+				if tw > 0 { gfx::bind(if show_ring && he_ring::VP_LAYER == 1 { pipe_blend } else { pipe }); gfx::bind_texture(1, 0, tex, smp); gfx::draw(3) }
+				if show_ring && he_ring::VP_LAYER == 0 { draw_ring_quad(rpipe, rtex, rsmp, sw, sh) }
+				gfx::end_pass(); nf += 1; drew = true
+		else: sleep_ms(1)
 		if stats:
 			if fresh && kt != 0 { d := (clock_ns() - kt) / 1000; ks += d; km = if d > km { d } else { km }; kn += 1; kt = 0 }
 			if clock_ns() - t0 >= 1000000000:
-				print("stats fps ", nf, " paints ", cef::PAINTS - np, " tabs ", cef::TABS.len, " keys ", kn, " key_us_avg ", if kn > 0 { ks / kn } else { 0 }, " key_us_max ", km, " present_us_avg ", if pn > 0 { pt / pn } else { 0 })
+				print("stats fps ", nf, " paints ", cef::PAINTS - np, " accel ", cef::ACCEL_PAINTS, " tabs ", cef::TABS.len, " keys ", kn, " key_us_avg ", if kn > 0 { ks / kn } else { 0 }, " key_us_max ", km, " present_us_avg ", if pn > 0 { pt / pn } else { 0 })
 				flush_stdout()
 				t0 = clock_ns(); nf = 0; np = cef::PAINTS; ks = 0; km = 0; kn = 0; pt = 0; pn = 0
-	cef::stop()
+	if rtex.id != 0 { gfx::release(rtex) }
+	he_ring::shutdown(); cef::stop()

@@ -1,0 +1,708 @@
+into he_ring.he
+lang he
+namespace he_ring
+use std, os, ffi
+```he
+extern "libvulkan.so.1?" {
+	vk_ci(ci uint, a uint, o uint) i32 = "vkCreateInstance";
+	vk_di(i uint, a uint) = "vkDestroyInstance";
+	vk_epd(i uint, n uint, o uint) i32 = "vkEnumeratePhysicalDevices";
+	vk_gpp(p uint, o uint) = "vkGetPhysicalDeviceProperties";
+	vk_edep(p uint, l uint, n uint, o uint) i32 = "vkEnumerateDeviceExtensionProperties";
+	vk_gqf(p uint, n uint, o uint) = "vkGetPhysicalDeviceQueueFamilyProperties";
+	vk_gmp(p uint, o uint) = "vkGetPhysicalDeviceMemoryProperties";
+	vk_cd(p uint, ci uint, a uint, o uint) i32 = "vkCreateDevice";
+	vk_dd(d uint, a uint) = "vkDestroyDevice";
+	vk_gdq(d uint, f u32, i u32, o uint) = "vkGetDeviceQueue";
+	vk_gdpa(d uint, n uint) uint = "vkGetDeviceProcAddr";
+	vk_cb(d uint, ci uint, a uint, o uint) i32 = "vkCreateBuffer";
+	vk_db(d uint, b uint, a uint) = "vkDestroyBuffer";
+	vk_bmr(d uint, b uint, o uint) = "vkGetBufferMemoryRequirements";
+	vk_cimg(d uint, ci uint, a uint, o uint) i32 = "vkCreateImage";
+	vk_dimg(d uint, im uint, a uint) = "vkDestroyImage";
+	vk_imr(d uint, im uint, o uint) = "vkGetImageMemoryRequirements";
+	vk_civ(d uint, ci uint, a uint, o uint) i32 = "vkCreateImageView";
+	vk_div(d uint, v uint, a uint) = "vkDestroyImageView";
+	vk_am(d uint, ci uint, a uint, o uint) i32 = "vkAllocateMemory";
+	vk_fm(d uint, m uint, a uint) = "vkFreeMemory";
+	vk_bbm(d uint, b uint, m uint, off uint) i32 = "vkBindBufferMemory";
+	vk_bim(d uint, im uint, m uint, off uint) i32 = "vkBindImageMemory";
+	vk_mm(d uint, m uint, off uint, sz uint, f u32, o uint) i32 = "vkMapMemory";
+	vk_csm(d uint, ci uint, a uint, o uint) i32 = "vkCreateShaderModule";
+	vk_dsm(d uint, m uint, a uint) = "vkDestroyShaderModule";
+	vk_cdsl(d uint, ci uint, a uint, o uint) i32 = "vkCreateDescriptorSetLayout";
+	vk_ddsl(d uint, l uint, a uint) = "vkDestroyDescriptorSetLayout";
+	vk_cpl(d uint, ci uint, a uint, o uint) i32 = "vkCreatePipelineLayout";
+	vk_dpl(d uint, l uint, a uint) = "vkDestroyPipelineLayout";
+	vk_ccp(d uint, c uint, n u32, ci uint, a uint, o uint) i32 = "vkCreateComputePipelines";
+	vk_dp(d uint, p uint, a uint) = "vkDestroyPipeline";
+	vk_cdp(d uint, ci uint, a uint, o uint) i32 = "vkCreateDescriptorPool";
+	vk_ddp(d uint, p uint, a uint) = "vkDestroyDescriptorPool";
+	vk_ads(d uint, ci uint, o uint) i32 = "vkAllocateDescriptorSets";
+	vk_uds(d uint, n u32, w uint, c u32, cp uint) = "vkUpdateDescriptorSets";
+	vk_ccpool(d uint, ci uint, a uint, o uint) i32 = "vkCreateCommandPool";
+	vk_dcpool(d uint, p uint, a uint) = "vkDestroyCommandPool";
+	vk_acb(d uint, ci uint, o uint) i32 = "vkAllocateCommandBuffers";
+	vk_bcb(c uint, bi uint) i32 = "vkBeginCommandBuffer";
+	vk_ecb(c uint) i32 = "vkEndCommandBuffer";
+	vk_rcb(c uint, f u32) i32 = "vkResetCommandBuffer";
+	vk_cbp(c uint, bp u32, p uint) = "vkCmdBindPipeline";
+	vk_cbds(c uint, bp u32, l uint, first u32, n u32, s uint, dn u32, d uint) = "vkCmdBindDescriptorSets";
+	vk_cdis(c uint, x u32, y u32, z u32) = "vkCmdDispatch";
+	vk_cpb(c uint, s u32, d u32, f u32, mn u32, m uint, bn u32, b uint, inn u32, im uint) = "vkCmdPipelineBarrier";
+	vk_ccb(c uint, sb uint, db uint, rn u32, r uint) = "vkCmdCopyBuffer";
+	vk_ccbi(c uint, sb uint, di uint, dl u32, rn u32, r uint) = "vkCmdCopyBufferToImage";
+	vk_ccib(c uint, si uint, sl u32, db uint, rn u32, r uint) = "vkCmdCopyImageToBuffer";
+	vk_cf(d uint, ci uint, a uint, o uint) i32 = "vkCreateFence";
+	vk_df(d uint, f uint, a uint) = "vkDestroyFence";
+	vk_wf(d uint, n u32, f uint, all u32, t uint) i32 = "vkWaitForFences";
+	vk_rf(d uint, n u32, f uint) i32 = "vkResetFences";
+	vk_qs(q uint, n u32, s uint, f uint) i32 = "vkQueueSubmit";
+	vk_qwi(q uint) i32 = "vkQueueWaitIdle";
+}
+extern "libc.so.6" {
+	c_shm_open(n uint, f i32, m u32) i32 = "shm_open";
+	c_shm_unlink(n uint) i32 = "shm_unlink";
+	c_ftruncate(fd i32, sz int) i32 = "ftruncate";
+	c_lseek(fd i32, off int, wh i32) int = "lseek";
+	c_mmap(addr uint, len uint, prot i32, flags i32, fd i32, off int) uint = "mmap";
+	c_munmap(addr uint, len uint) i32 = "munmap";
+	c_close(fd i32) i32 = "close";
+	c_getpid() i32 = "getpid";
+	c_memmove(d uint, s uint, n uint) uint = "memmove";
+	c_setenv(n uint, v uint, o i32) i32 = "setenv";
+}
+extern cc4(f int, a int, b int, c int, d int) int = "!cc4"
+RING_MAGIC := 0x474E5248
+RING_VER := 2
+RING_CAP := 257
+SLOT_BYTES := 64
+HDR_HEAD := 64
+HDR_TAIL := 128
+HDR_BATCHES := 192
+HDR_OPS := 200
+HDR_GPU_NS := 208
+HDR_VP_X := 216
+HDR_VP_Y := 220
+HDR_VP_W := 224
+HDR_VP_H := 228
+HDR_VP_LAYER := 232
+HDR_VP_READY := 236
+HDR_SLAB_OFF := 240
+HDR_SLAB_SZ := 248
+SLOTS_OFF := 256
+SLAB_OFF := 65536
+DEFAULT_SLAB := 17 * 1048576
+MAX_BUFS := 17
+MAX_PIPES := 17
+MAX_IMGS := 7
+DESC_RING := 37
+UBO_SLOTS := 77
+UBO_STRIDE := 256
+SPIN_LIMIT := 7000000
+OP_NOP := 0
+OP_ALLOC_BUF := 1
+OP_ALLOC_IMAGE := 2
+OP_LOAD_SHADER := 3
+OP_DMA_TO_BUF := 4
+OP_DMA_FROM_BUF := 5
+OP_BIND_DISPATCH := 6
+OP_DMA_TO_IMAGE := 7
+OP_PRESENT_VIEWPORT := 8
+OP_FLUSH := 9
+struct RingClient { base uint = 0, total int = 0, slab_off int = 0, slab_sz int = 0, fd int = -1 }
+struct PipeSlot { sm uint = 0, dsl0 uint = 0, dsl1 uint = 0, dsl2 uint = 0, pl uint = 0, pipe uint = 0, dp uint = 0, ds0 uint[>..] = [], ds1 uint[>..] = [], ds2 uint[>..] = [], nsbro int = 0, nstrw int = 0, nsbrw int = 0, nub int = 0, set0_rw bool = false, cur int = 0, live bool = false }
+struct BufSlot { buf uint = 0, mem uint = 0, map uint = 0, size int = 0, rebar bool = false, live bool = false }
+struct ImgSlot { img uint = 0, mem uint = 0, view uint = 0, obuf uint = 0, omem uint = 0, omap uint = 0, w int = 0, h int = 0, live bool = false }
+var ST int = 0
+var INST uint = 0
+var PHYS uint = 0
+var DEV uint = 0
+var QUEUE uint = 0
+var QFAM int = -1
+var CPOOL uint = 0
+var CB uint = 0
+var FENCE uint = 0
+var CB_OPEN bool = false
+var MEMP byte[>..] = []
+var DEV_NAME byte[>..] = []
+var HAS_HOST_EXT bool = false
+var HAS_DMABUF_EXT bool = false
+var HAS_REBAR bool = false
+var FN_HOST_PROPS uint = 0
+var FN_GET_FD uint = 0
+var UBO_BUF uint = 0
+var UBO_MEM uint = 0
+var UBO_MAP uint = 0
+var UBO_CUR int = 0
+var STAGE_BUF uint = 0
+var STAGE_MEM uint = 0
+var STAGE_MAP uint = 0
+var STAGE_SZ int = 0
+var HOST_NAME byte[>..] = []
+var HOST_FD int = -1
+var HOST_BASE uint = 0
+var HOST_TOTAL int = 0
+var HOST_SLAB_SZ int = 0
+var SHM_VK_BUF uint = 0
+var SHM_VK_MEM uint = 0
+var BUFS BufSlot[>..] = []
+var PIPES PipeSlot[>..] = []
+var IMGS ImgSlot[>..] = []
+var VP_SLOT int = 0
+var VP_X int = 0
+var VP_Y int = 0
+var VP_W int = 0
+var VP_H int = 0
+var VP_LAYER int = 0
+var VP_DIRTY bool = false
+var ATTACHED bool = false
+var ATTACH_TAB int = -1
+var DEMO_MODE bool = false
+var DEMO_PIPE int = -1
+var DEMO_TICK int = 0
+var BATCH_OPS int = 0
+p16(b byte[>..]&, o int, v int): b[o] = (v & 255) as! byte; b[o + 1] = ((v >> 8) & 255) as! byte
+p32(b byte[>..]&, o int, v int): for k 4 { b[o + k] = ((v >> (k * 8)) & 255) as! byte }
+p64(b byte[>..]&, o int, v uint): for k 8 { b[o + k] = ((v >> (k * 8) as uint) & 255) as! byte }
+gu16(b const byte[:], o int) int: (b[o] as int) | ((b[o + 1] as int) << 8)
+gu32(b const byte[:], o int) int: v ~= 0; for k 4 { v |= (b[o + k] as int) << (k * 8) } v
+g32(b const byte[:], o int) int: v := gu32(b, o); if v >= 2147483648 { v - 4294967296 } else { v }
+g64(b const byte[:], o int) uint: v ~= 0 as uint; for k 8 { v |= (b[o + k] as uint) << (k * 8) as uint } v
+zb(n int) byte[>..]: b byte[>..] ~= []; b.resize(n, 0); b
+pt(b const byte[:]) uint: ffi::ptr(b)
+cz_tmp(s const byte[:], tmp byte[>..]&) uint: tmp.clear(); tmp.append(s); tmp.push(0); pt(tmp[..])
+load_u64(addr uint) uint: t := zb(8); c_memmove(pt(t[..]), addr, 8); g64(t[..], 0)
+store_u64(addr uint, v uint): t := zb(8); p64(t, 0, v); c_memmove(addr, pt(t[..]), 8)
+load_u32(addr uint) int: t := zb(4); c_memmove(pt(t[..]), addr, 4); gu32(t[..], 0)
+store_u32(addr uint, v int): t := zb(4); p32(t, 0, v); c_memmove(addr, pt(t[..]), 4)
+device_name() const byte[:]: DEV_NAME[..]
+ring_name() const byte[:]: HOST_NAME[..]
+has_rebar() bool: HAS_REBAR
+default_name() byte[>..]:
+	s byte[>..] ~= []
+	format(s, "/amni-browse-vk-", c_getpid() as int)
+	s
+shm_fs_path(name const byte[:]) byte[>..]:
+	s byte[>..] ~= []; s.append("/dev/shm")
+	if name.len == 0 || name[0] != '/' { s.push('/') }
+	s.append(name); s
+has_ext(pd uint, x const byte[:]) bool:
+	n := zb(8); vk_edep(pd, 0, pt(n[..]), 0); c := gu32(n[..], 0)
+	if c <= 0 { return false }
+	e := zb(260 * c + 8); vk_edep(pd, 0, pt(n[..]), pt(e[..])); f ~= false
+	for i c:
+		s := ffi::cstr(pt(e[..]) + (i * 260) as uint)
+		if s[..] == x { f = true }
+	f
+mtype(bits int, wants const int[:]) int:
+	t ~= -1
+	for w wants:
+		for i gu32(MEMP[..], 0):
+			if t < 0 && (bits & (1 << i)) != 0 && (gu32(MEMP[..], 4 + i * 8) & w) == w { t = i }
+	t
+vk_init() bool:
+	if ST != 0 { return ST == 1 }
+	ST = 2
+	c_setenv(pt("MESA_VK_IGNORE_CONFORMANCE_WARNING\0"), pt("1\0"), 0)
+	nm := "he-ring\0"; app := zb(48); p64(app, 16, pt(nm)); p32(app, 24, 1); p64(app, 32, pt(nm)); p32(app, 40, 1); p32(app, 44, (1 << 22) | (2 << 12))
+	ici := zb(64); p32(ici, 0, 1); p64(ici, 24, pt(app[..])); o := zb(8)
+	if vk_ci(pt(ici[..]), 0, pt(o[..])) != 0 { return false }
+	INST = g64(o[..], 0); nd := zb(8); p32(nd, 0, 17); ds := zb(17 * 8)
+	if vk_epd(INST, pt(nd[..]), pt(ds[..])) < 0 { vk_di(INST, 0); INST = 0; return false }
+	pick ~= -1; best ~= -1
+	for i gu32(nd[..], 0):
+		pd := g64(ds[..], i * 8); pp := zb(1024); vk_gpp(pd, pt(pp[..])); ty := gu32(pp[..], 16)
+		r := if ty == 2 { 4 } else if ty == 1 { 3 } else if ty == 3 { 2 } else { 1 }
+		if gu32(pp[..], 0) >= ((1 << 22) | (2 << 12)) && r > best { pick = i; best = r }
+	if pick < 0 { vk_di(INST, 0); INST = 0; return false }
+	PHYS = g64(ds[..], pick * 8); pp := zb(1024); vk_gpp(PHYS, pt(pp[..])); DEV_NAME = ffi::cstr(pt(pp[..]) + 20)
+	HAS_HOST_EXT = has_ext(PHYS, "VK_EXT_external_memory_host")
+	HAS_DMABUF_EXT = has_ext(PHYS, "VK_KHR_external_memory_fd") && has_ext(PHYS, "VK_EXT_external_memory_dma_buf")
+	nq := zb(8); p32(nq, 0, 17); qf := zb(24 * 17); vk_gqf(PHYS, pt(nq[..]), pt(qf[..])); QFAM = -1
+	for i gu32(nq[..], 0):
+		if QFAM < 0 && (gu32(qf[..], i * 24) & 2) != 0 { QFAM = i }
+	if QFAM < 0 { vk_di(INST, 0); INST = 0; return false }
+	pr := zb(4); p32(pr, 0, 0x3F800000); qci := zb(40); p32(qci, 0, 2); p32(qci, 20, QFAM); p32(qci, 24, 1); p64(qci, 32, pt(pr[..]))
+	exts byte[:][>..] ~= []
+	if HAS_HOST_EXT { exts.push("VK_EXT_external_memory_host") }
+	if HAS_DMABUF_EXT { exts.push("VK_KHR_external_memory_fd"); exts.push("VK_EXT_external_memory_dma_buf") }
+	xs := zb(max(exts.len, 1) * 8); xn byte[>..] ~= []
+	for x exts { xn.append(x); xn.push(0) }
+	q ~= 0
+	for x, i exts { p64(xs, i * 8, pt(xn[..]) + q as uint); q += x.len + 1 }
+	dci := zb(72); p32(dci, 0, 3); p32(dci, 20, 1); p64(dci, 24, pt(qci[..])); p32(dci, 48, exts.len); p64(dci, 56, if exts.len > 0 { pt(xs[..]) } else { 0 })
+	if vk_cd(PHYS, pt(dci[..]), 0, pt(o[..])) != 0 { vk_di(INST, 0); INST = 0; return false }
+	DEV = g64(o[..], 0); MEMP = zb(520); vk_gmp(PHYS, pt(MEMP[..])); vk_gdq(DEV, QFAM as u32, 0, pt(o[..])); QUEUE = g64(o[..], 0)
+	HAS_REBAR = mtype(0xFFFF, [7]) >= 0
+	if HAS_HOST_EXT { FN_HOST_PROPS = vk_gdpa(DEV, pt("vkGetMemoryHostPointerPropertiesEXT\0")) }
+	if HAS_DMABUF_EXT { FN_GET_FD = vk_gdpa(DEV, pt("vkGetMemoryFdKHR\0")) }
+	cpci := zb(24); p32(cpci, 0, 39); p32(cpci, 16, 2); p32(cpci, 20, QFAM)
+	if vk_ccpool(DEV, pt(cpci[..]), 0, pt(o[..])) != 0 { shutdown(); return false }
+	CPOOL = g64(o[..], 0); cbi := zb(32); p32(cbi, 0, 40); p64(cbi, 16, CPOOL); p32(cbi, 28, 1)
+	if vk_acb(DEV, pt(cbi[..]), pt(o[..])) != 0 { shutdown(); return false }
+	CB = g64(o[..], 0); fci := zb(24); p32(fci, 0, 8)
+	if vk_cf(DEV, pt(fci[..]), 0, pt(o[..])) != 0 { shutdown(); return false }
+	FENCE = g64(o[..], 0)
+	BUFS.clear(); for i MAX_BUFS { BUFS.push(BufSlot{}) }
+	PIPES.clear(); for i MAX_PIPES { PIPES.push(PipeSlot{}) }
+	IMGS.clear(); for i MAX_IMGS { IMGS.push(ImgSlot{}) }
+	if !raw_buf(UBO_SLOTS * UBO_STRIDE, 0x13, true, UBO_BUF, UBO_MEM, UBO_MAP) { shutdown(); return false }
+	ST = 1; true
+raw_buf(sz int, usage int, rebar bool, ob uint&, om uint&, omap uint&) bool:
+	bci := zb(56); p32(bci, 0, 12); p64(bci, 24, max(sz, 16) as uint); p32(bci, 32, usage); o := zb(8)
+	if vk_cb(DEV, pt(bci[..]), 0, pt(o[..])) != 0 { return false }
+	b := g64(o[..], 0); rq := zb(24); vk_bmr(DEV, b, pt(rq[..]))
+	mt := mtype(gu32(rq[..], 16), if rebar { [7, 2 | 4, 1] } else { [1, 7, 2 | 4] })
+	if mt < 0 { vk_db(DEV, b, 0); return false }
+	mai := zb(32); p32(mai, 0, 5); p64(mai, 16, g64(rq[..], 0)); p32(mai, 24, mt)
+	if vk_am(DEV, pt(mai[..]), 0, pt(o[..])) != 0 { vk_db(DEV, b, 0); return false }
+	m := g64(o[..], 0); mp := zb(8)
+	if vk_bbm(DEV, b, m, 0) != 0 { vk_db(DEV, b, 0); vk_fm(DEV, m, 0); return false }
+	if (gu32(MEMP[..], 4 + mt * 8) & (2 | 4)) == (2 | 4):
+		if vk_mm(DEV, m, 0, g64(rq[..], 0), 0, pt(mp[..])) != 0 { vk_db(DEV, b, 0); vk_fm(DEV, m, 0); return false }
+	ob = b; om = m; omap = g64(mp[..], 0); true
+ensure_stage(sz int) bool:
+	if STAGE_BUF != 0 && STAGE_SZ >= sz { return true }
+	if CB_OPEN { submit_cb() }
+	if STAGE_BUF != 0 { vk_db(DEV, STAGE_BUF, 0); STAGE_BUF = 0 }
+	if STAGE_MEM != 0 { vk_fm(DEV, STAGE_MEM, 0); STAGE_MEM = 0; STAGE_MAP = 0 }
+	nsz := max(sz, 1048576)
+	if !raw_buf(nsz, 3, true, STAGE_BUF, STAGE_MEM, STAGE_MAP) { return false }
+	STAGE_SZ = nsz; true
+bind_shm_vk(ptr uint, sz int) bool:
+	if !HAS_HOST_EXT || FN_HOST_PROPS == 0 || sz <= 0 { return false }
+	ext_b := zb(24); p32(ext_b, 0, 1000072000); p32(ext_b, 16, 0x80)
+	bci := zb(56); p32(bci, 0, 12); p64(bci, 8, pt(ext_b[..])); p64(bci, 24, sz as uint); p32(bci, 32, 0x33); o := zb(8)
+	if vk_cb(DEV, pt(bci[..]), 0, pt(o[..])) != 0 { return false }
+	b := g64(o[..], 0); rq := zb(24); vk_bmr(DEV, b, pt(rq[..]))
+	hp := zb(24); p32(hp, 0, 1000178001)
+	if (cc4(FN_HOST_PROPS as! int, DEV as! int, 0x80, ptr as! int, pt(hp[..]) as! int) & 0xFFFFFFFF) != 0 { vk_db(DEV, b, 0); return false }
+	bits := gu32(rq[..], 16) & gu32(hp[..], 16); mt := mtype(bits, [7, 2 | 4, 0])
+	if mt < 0 { vk_db(DEV, b, 0); return false }
+	imp := zb(32); p32(imp, 0, 1000178000); p32(imp, 16, 0x80); p64(imp, 24, ptr)
+	mai := zb(32); p32(mai, 0, 5); p64(mai, 8, pt(imp[..])); p64(mai, 16, max(g64(rq[..], 0), sz as uint)); p32(mai, 24, mt)
+	if vk_am(DEV, pt(mai[..]), 0, pt(o[..])) != 0 { vk_db(DEV, b, 0); return false }
+	m := g64(o[..], 0)
+	if vk_bbm(DEV, b, m, 0) != 0 { vk_db(DEV, b, 0); vk_fm(DEV, m, 0); return false }
+	SHM_VK_BUF = b; SHM_VK_MEM = m; true
+open_host(name const byte[:], slab_bytes int) bool:
+	if !vk_init() { return false }
+	if HOST_BASE != 0 { return true }
+	nm byte[>..] ~= []
+	if name.len == 0 { d := default_name(); nm.append(d[..]) } else { if name[0] != '/' { nm.push('/') } nm.append(name) }
+	slab := ((max(slab_bytes, 65536) + 65535) / 65536) * 65536
+	tot := SLAB_OFF + slab; tmp byte[>..] ~= []
+	c_shm_unlink(cz_tmp(nm[..], tmp))
+	fd := c_shm_open(cz_tmp(nm[..], tmp), 66 as i32, 384 as u32)
+	if fd < 0 { return false }
+	if c_ftruncate(fd as i32, tot) != 0 { c_close(fd as i32); c_shm_unlink(cz_tmp(nm[..], tmp)); return false }
+	anon := c_mmap(0, (tot + 65536) as uint, 0, 34, -1, 0)
+	base ~= 0 as uint
+	if anon != 0 && anon != ~(0 as uint):
+		aligned := (anon + 65535) & ~(65535 as uint)
+		base = c_mmap(aligned, tot as uint, 3, 17, fd as i32, 0)
+		if aligned > anon { c_munmap(anon, aligned - anon) }
+		tail_pad := (anon + (tot + 65536) as uint) - (aligned + tot as uint)
+		if tail_pad > 0 { c_munmap(aligned + tot as uint, tail_pad) }
+	if base == 0 || base == ~(0 as uint) { base = c_mmap(0, tot as uint, 3, 1, fd as i32, 0) }
+	if base == 0 || base == ~(0 as uint) { c_close(fd as i32); c_shm_unlink(cz_tmp(nm[..], tmp)); return false }
+	z := zb(SLAB_OFF); ffi::write(base, z[..])
+	store_u32(base, RING_MAGIC); store_u32(base + 4, RING_VER); store_u32(base + 8, RING_CAP); store_u32(base + 12, 1)
+	store_u64(base + HDR_HEAD as uint, 0); store_u64(base + HDR_TAIL as uint, 0)
+	store_u64(base + HDR_SLAB_OFF as uint, SLAB_OFF as uint); store_u64(base + HDR_SLAB_SZ as uint, slab as uint)
+	HOST_NAME.clear(); HOST_NAME.append(nm[..]); HOST_FD = fd; HOST_BASE = base; HOST_TOTAL = tot; HOST_SLAB_SZ = slab
+	bind_shm_vk(base + SLAB_OFF as uint, slab)
+	true
+connect(name const byte[:]) RingClient:
+	c ~= RingClient{}
+	nm byte[>..] ~= []
+	if name.len == 0 { nm.append(HOST_NAME[..]) } else { if name[0] != '/' { nm.push('/') } nm.append(name) }
+	tmp byte[>..] ~= []
+	fd := c_shm_open(cz_tmp(nm[..], tmp), 2, 0)
+	if fd < 0 { return c }
+	tot := c_lseek(fd as i32, 0, 2)
+	if tot < SLAB_OFF { c_close(fd as i32); return c }
+	base := c_mmap(0, tot as uint, 3, 1, fd as i32, 0)
+	if base == 0 || base == ~(0 as uint) { c_close(fd as i32); return c }
+	if load_u32(base) != RING_MAGIC || load_u32(base + 4) != RING_VER { c_munmap(base, tot as uint); c_close(fd as i32); return c }
+	c.base = base; c.total = tot; c.slab_off = load_u64(base + HDR_SLAB_OFF as uint) as int; c.slab_sz = load_u64(base + HDR_SLAB_SZ as uint) as int; c.fd = fd; c
+disconnect(c RingClient&):
+	if c.base != 0 { c_munmap(c.base, c.total as uint); c.base = 0 }
+	if c.fd >= 0 { c_close(c.fd as i32); c.fd = -1 }
+slab_ptr(c const RingClient&, off int) uint: c.base + (c.slab_off + off) as uint
+slab_write(c const RingClient&, off int, data const byte[:]) bool:
+	if c.base == 0 || off < 0 || off + data.len > c.slab_sz { return false }
+	ffi::write(c.base + (c.slab_off + off) as uint, data); true
+slab_read(c const RingClient&, off int, out byte[:]) bool:
+	if c.base == 0 || off < 0 || off + out.len > c.slab_sz { return false }
+	ffi::read(c.base + (c.slab_off + off) as uint, out); true
+push_cmd(c const RingClient&, op int, flags int, a0 int, a1 int, a2 int, a3 int, a4 int, a5 int, u0 uint, u1 uint, u2 uint, u3 uint) bool:
+	if c.base == 0 { return false }
+	head := load_u64(c.base + HDR_HEAD as uint); spins ~= 0
+	while head - load_u64(c.base + HDR_TAIL as uint) >= RING_CAP as uint:
+		spins += 1
+		if spins > SPIN_LIMIT { return false }
+		if spins % 1007 == 0 { sleep_ms(1) }
+	s := zb(SLOT_BYTES)
+	p32(s, 0, op); p32(s, 4, flags); p32(s, 8, a0); p32(s, 12, a1); p32(s, 16, a2); p32(s, 20, a3); p32(s, 24, a4); p32(s, 28, a5)
+	p64(s, 32, u0); p64(s, 40, u1); p64(s, 48, u2); p64(s, 56, u3)
+	slot_addr := c.base + (SLOTS_OFF + ((head % RING_CAP as uint) as int) * SLOT_BYTES) as uint
+	ffi::write(slot_addr, s[..])
+	store_u64(c.base + HDR_HEAD as uint, head + 1); true
+pack4(xs const int[:]) int:
+	v ~= 0
+	for k min(xs.len, 4) { v |= (xs[k] & 255) << (k * 8) }
+	v
+pack8(xs const int[:]) uint:
+	v ~= 0 as uint
+	for k min(xs.len, 8) { v |= ((xs[k] & 255) as uint) << (k * 8) as uint }
+	v
+cmd_alloc_buf(c const RingClient&, slot int, size int, rebar bool) bool: push_cmd(c, OP_ALLOC_BUF, if rebar { 1 } else { 0 }, slot, 0, 0, 0, 0, 0, size as uint, 0, 0, 0)
+cmd_alloc_image(c const RingClient&, slot int, w int, h int) bool: push_cmd(c, OP_ALLOC_IMAGE, 0, slot, w, h, 37, 0, 0, 0, 0, 0, 0)
+cmd_load_shader(c const RingClient&, pipe_slot int, slab_off int, blob_len int, raw_ro int, raw_rw int, raw_img int, raw_ubo int) bool: push_cmd(c, OP_LOAD_SHADER, 0, pipe_slot, raw_ro, raw_rw, raw_img, raw_ubo, 0, slab_off as uint, blob_len as uint, 0, 0)
+cmd_dma_to_buf(c const RingClient&, buf_slot int, slab_off int, dst_off int, size int) bool: push_cmd(c, OP_DMA_TO_BUF, 0, buf_slot, 0, 0, 0, 0, 0, slab_off as uint, dst_off as uint, size as uint, 0)
+cmd_dma_from_buf(c const RingClient&, buf_slot int, src_off int, slab_off int, size int) bool: push_cmd(c, OP_DMA_FROM_BUF, 0, buf_slot, 0, 0, 0, 0, 0, slab_off as uint, src_off as uint, size as uint, 0)
+cmd_dispatch(c const RingClient&, pipe_slot int, gx int, gy int, gz int, ro_bufs const int[:], rw_bufs const int[:], rw_imgs const int[:], ubo_slab_off int, ubo_len int, barrier bool) bool:
+	push_cmd(c, OP_BIND_DISPATCH, if barrier { 1 } else { 0 }, pipe_slot, gx, gy, gz, pack4(ro_bufs), pack4(rw_imgs), pack8(rw_bufs), ubo_slab_off as uint, ubo_len as uint, 0)
+cmd_present_viewport(c const RingClient&, img_slot int, x int, y int, w int, h int, underlay bool) bool:
+	push_cmd(c, OP_PRESENT_VIEWPORT, 0, img_slot, x, y, w, h, if underlay { 1 } else { 0 }, 0, 0, 0, 0)
+cmd_flush(c const RingClient&) uint:
+	cur := load_u64(c.base + HDR_BATCHES as uint)
+	if push_cmd(c, OP_FLUSH, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) { cur + 1 } else { 0 }
+wait_batch(c const RingClient&, target uint, timeout_ms int) bool:
+	if c.base == 0 || target == 0 { return false }
+	t0 := clock_ns(); lim := timeout_ms * 1000000; spins ~= 0
+	while load_u64(c.base + HDR_BATCHES as uint) < target:
+		if clock_ns() - t0 > lim { return false }
+		spins += 1
+		if spins % 2007 == 0 { sleep_ms(1) }
+	true
+last_gpu_ns(c const RingClient&) uint: if c.base != 0 { load_u64(c.base + HDR_GPU_NS as uint) } else { 0 }
+free_buf_slot(s int):
+	if s < 0 || s >= BUFS.len || !BUFS[s].live { return }
+	if BUFS[s].buf != 0 { vk_db(DEV, BUFS[s].buf, 0) }
+	if BUFS[s].mem != 0 { vk_fm(DEV, BUFS[s].mem, 0) }
+	BUFS[s] = BufSlot{}
+alloc_buf(s int, sz int, rebar bool) bool:
+	if s < 0 || s >= MAX_BUFS || sz <= 0 { return false }
+	if BUFS[s].live && BUFS[s].size == sz && BUFS[s].rebar == rebar { return true }
+	free_buf_slot(s)
+	b ~= 0 as uint; m ~= 0 as uint; mp ~= 0 as uint
+	if !raw_buf(sz, 0x33, rebar, b, m, mp) { return false }
+	BUFS[s] = BufSlot{b, m, mp, sz, rebar, true}; true
+rebar_ptr(s int) uint: if s >= 0 && s < BUFS.len && BUFS[s].live { BUFS[s].map } else { 0 }
+free_img_slot(s int):
+	if s < 0 || s >= IMGS.len || !IMGS[s].live { return }
+	if IMGS[s].view != 0 { vk_div(DEV, IMGS[s].view, 0) }
+	if IMGS[s].img != 0 { vk_dimg(DEV, IMGS[s].img, 0) }
+	if IMGS[s].mem != 0 { vk_fm(DEV, IMGS[s].mem, 0) }
+	if IMGS[s].obuf != 0 { vk_db(DEV, IMGS[s].obuf, 0) }
+	if IMGS[s].omem != 0 { vk_fm(DEV, IMGS[s].omem, 0) }
+	IMGS[s] = ImgSlot{}
+ibar(img uint, old_l int, new_l int, sa int, da int, ss int, ds int):
+	b := zb(72); p32(b, 0, 45); p32(b, 16, sa); p32(b, 20, da); p32(b, 24, old_l); p32(b, 28, new_l); p32(b, 32, -1); p32(b, 36, -1)
+	p64(b, 40, img); p32(b, 48, 1); p32(b, 56, 1); p32(b, 64, 1)
+	vk_cpb(CB, ss as u32, ds as u32, 0, 0, 0, 0, 0, 1, pt(b[..]))
+mbar(sa int, da int, ss int, ds int):
+	mb := zb(24); p32(mb, 0, 46); p32(mb, 16, sa); p32(mb, 20, da)
+	vk_cpb(CB, ss as u32, ds as u32, 0, 1, pt(mb[..]), 0, 0, 0, 0)
+ensure_cb() bool:
+	if CB_OPEN { return true }
+	vk_rcb(CB, 0); bgi := zb(32); p32(bgi, 0, 42); p32(bgi, 16, 1)
+	if vk_bcb(CB, pt(bgi[..])) != 0 { return false }
+	CB_OPEN = true; UBO_CUR = 0; true
+submit_cb() bool:
+	if !CB_OPEN { return true }
+	CB_OPEN = false
+	if vk_ecb(CB) != 0 { return false }
+	cbl := zb(8); p64(cbl, 0, CB); fl := zb(8); p64(fl, 0, FENCE)
+	si := zb(72); p32(si, 0, 4); p32(si, 40, 1); p64(si, 48, pt(cbl[..]))
+	t0 := clock_ns(); vk_rf(DEV, 1, pt(fl[..]))
+	if vk_qs(QUEUE, 1, pt(si[..]), FENCE) != 0 || vk_wf(DEV, 1, pt(fl[..]), 1, ~(0 as uint)) != 0 { return false }
+	dt := (clock_ns() - t0) as uint
+	if HOST_BASE != 0:
+		store_u64(HOST_BASE + HDR_GPU_NS as uint, dt)
+		store_u64(HOST_BASE + HDR_OPS as uint, load_u64(HOST_BASE + HDR_OPS as uint) + BATCH_OPS as uint)
+		store_u64(HOST_BASE + HDR_BATCHES as uint, load_u64(HOST_BASE + HDR_BATCHES as uint) + 1)
+	BATCH_OPS = 0; true
+alloc_image(s int, w int, h int) bool:
+	if s < 0 || s >= MAX_IMGS || w <= 0 || h <= 0 { return false }
+	if IMGS[s].live && IMGS[s].w == w && IMGS[s].h == h { return true }
+	if CB_OPEN { submit_cb() }
+	free_img_slot(s)
+	ici := zb(88); p32(ici, 0, 14); p32(ici, 20, 1); p32(ici, 24, 37); p32(ici, 28, w); p32(ici, 32, h); p32(ici, 36, 1)
+	p32(ici, 40, 1); p32(ici, 44, 1); p32(ici, 48, 1); p32(ici, 52, 0); p32(ici, 56, 15); p32(ici, 80, 0); o := zb(8)
+	if vk_cimg(DEV, pt(ici[..]), 0, pt(o[..])) != 0 { return false }
+	img := g64(o[..], 0); rq := zb(24); vk_imr(DEV, img, pt(rq[..])); mt := mtype(gu32(rq[..], 16), [1, 7, 0])
+	if mt < 0 { vk_dimg(DEV, img, 0); return false }
+	mai := zb(32); p32(mai, 0, 5); p64(mai, 16, g64(rq[..], 0)); p32(mai, 24, mt)
+	if vk_am(DEV, pt(mai[..]), 0, pt(o[..])) != 0 { vk_dimg(DEV, img, 0); return false }
+	mem := g64(o[..], 0)
+	if vk_bim(DEV, img, mem, 0) != 0 { vk_dimg(DEV, img, 0); vk_fm(DEV, mem, 0); return false }
+	vci := zb(80); p32(vci, 0, 15); p64(vci, 24, img); p32(vci, 32, 1); p32(vci, 36, 37); p32(vci, 56, 1); p32(vci, 64, 1); p32(vci, 72, 1)
+	if vk_civ(DEV, pt(vci[..]), 0, pt(o[..])) != 0 { vk_dimg(DEV, img, 0); vk_fm(DEV, mem, 0); return false }
+	vw := g64(o[..], 0); ob ~= 0 as uint; om ~= 0 as uint; omap ~= 0 as uint
+	if !raw_buf(w * h * 4, 3, true, ob, om, omap) { vk_div(DEV, vw, 0); vk_dimg(DEV, img, 0); vk_fm(DEV, mem, 0); return false }
+	IMGS[s] = ImgSlot{img, mem, vw, ob, om, omap, w, h, true}
+	ensure_cb(); ibar(img, 0, 1, 0, 0x40, 1, 0x800); submit_cb()
+free_pipe_slot(s int):
+	if s < 0 || s >= PIPES.len || !PIPES[s].live { return }
+	if PIPES[s].dp != 0 { vk_ddp(DEV, PIPES[s].dp, 0) }
+	if PIPES[s].pipe != 0 { vk_dp(DEV, PIPES[s].pipe, 0) }
+	if PIPES[s].pl != 0 { vk_dpl(DEV, PIPES[s].pl, 0) }
+	if PIPES[s].dsl0 != 0 { vk_ddsl(DEV, PIPES[s].dsl0, 0) }
+	if PIPES[s].dsl1 != 0 { vk_ddsl(DEV, PIPES[s].dsl1, 0) }
+	if PIPES[s].dsl2 != 0 { vk_ddsl(DEV, PIPES[s].dsl2, 0) }
+	if PIPES[s].sm != 0 { vk_dsm(DEV, PIPES[s].sm, 0) }
+	PIPES[s] = PipeSlot{}
+mk_dsl(types const int[:]) uint:
+	bd := zb(max(types.len, 1) * 24)
+	for ty, k types { p32(bd, k * 24, k); p32(bd, k * 24 + 4, ty); p32(bd, k * 24 + 8, 1); p32(bd, k * 24 + 12, 0x20) }
+	ci := zb(32); p32(ci, 0, 32); p32(ci, 20, types.len); p64(ci, 24, if types.len > 0 { pt(bd[..]) } else { 0 }); o := zb(8)
+	if vk_cdsl(DEV, pt(ci[..]), 0, pt(o[..])) == 0 { g64(o[..], 0) } else { 0 }
+load_shader(s int, blob const byte[:], raw_ro int, raw_rw int, raw_img int, raw_ubo int) bool:
+	if s < 0 || s >= MAX_PIPES || blob.len < 20 { return false }
+	if CB_OPEN { submit_cb() }
+	free_pipe_slot(s)
+	gshd := blob.len >= 68 && blob[..4] == "GSHD" && gu16(blob, 4) == 2
+	spv := if gshd { so := gu32(blob, 32); ss := gu32(blob, 36); if so + ss <= blob.len { blob[so..so + ss] } else { blob[..0] } } else { blob }
+	if spv.len < 20 || (spv.len & 3) != 0 || gu32(spv, 0) != 0x07230203 { return false }
+	set0_rw := !gshd && (raw_ro & 0x100) != 0
+	nsmp := if gshd { gu16(blob, 20) } else { 0 }
+	nstro := if gshd { gu16(blob, 22) } else { 0 }
+	nstrw := if gshd { gu16(blob, 24) } else { raw_img }
+	nsbro := if gshd { gu16(blob, 26) } else if set0_rw { 0 } else { raw_ro & 255 }
+	nsbrw := if gshd { gu16(blob, 28) } else { raw_rw }
+	nub := if gshd { gu16(blob, 30) } else { raw_ubo }
+	sc byte[>..] ~= []; sc.append(spv); smi := zb(40); p32(smi, 0, 16); p64(smi, 24, spv.len as uint); p64(smi, 32, pt(sc[..])); o := zb(8)
+	if vk_csm(DEV, pt(smi[..]), 0, pt(o[..])) != 0 { return false }
+	sm := g64(o[..], 0)
+	t0 int[>..] ~= []; t1 int[>..] ~= []; t2 int[>..] ~= []
+	if set0_rw:
+		for k nsbrw { t0.push(7) }
+		for k nstrw { t0.push(3) }
+	else:
+		for k nsmp { t0.push(1) }
+		for k nstro { t0.push(3) }
+		for k nsbro { t0.push(7) }
+		for k nstrw { t1.push(3) }
+		for k nsbrw { t1.push(7) }
+		for k nub { t2.push(6) }
+	dsl0 := mk_dsl(t0[..]); dsl1 := mk_dsl(t1[..]); dsl2 := mk_dsl(t2[..])
+	if dsl0 == 0 || dsl1 == 0 || dsl2 == 0 { vk_dsm(DEV, sm, 0); return false }
+	sls := zb(24); p64(sls, 0, dsl0); p64(sls, 8, dsl1); p64(sls, 16, dsl2)
+	pli := zb(48); p32(pli, 0, 30); p32(pli, 20, if set0_rw { 1 } else { 3 }); p64(pli, 24, pt(sls[..]))
+	if vk_cpl(DEV, pt(pli[..]), 0, pt(o[..])) != 0 { vk_ddsl(DEV, dsl0, 0); vk_ddsl(DEV, dsl1, 0); vk_ddsl(DEV, dsl2, 0); vk_dsm(DEV, sm, 0); return false }
+	pl := g64(o[..], 0); en := "main\0"
+	cpi := zb(96); p32(cpi, 0, 29); p32(cpi, 24, 18); p32(cpi, 44, 0x20); p64(cpi, 48, sm); p64(cpi, 56, pt(en)); p64(cpi, 72, pl); p32(cpi, 88, -1)
+	if vk_ccp(DEV, 0, 1, pt(cpi[..]), 0, pt(o[..])) != 0 { vk_dpl(DEV, pl, 0); vk_ddsl(DEV, dsl0, 0); vk_ddsl(DEV, dsl1, 0); vk_ddsl(DEV, dsl2, 0); vk_dsm(DEV, sm, 0); return false }
+	cp := g64(o[..], 0)
+	ps := zb(24); p32(ps, 0, 7); p32(ps, 4, max((nsbro + nsbrw) * DESC_RING, 7)); p32(ps, 8, 3); p32(ps, 12, max((nstro + nstrw) * DESC_RING, 7)); p32(ps, 16, 6); p32(ps, 20, max(nub * DESC_RING, 7))
+	dpi := zb(40); p32(dpi, 0, 33); p32(dpi, 20, DESC_RING * 3); p32(dpi, 24, 3); p64(dpi, 32, pt(ps[..]))
+	if vk_cdp(DEV, pt(dpi[..]), 0, pt(o[..])) != 0 { vk_dp(DEV, cp, 0); vk_dpl(DEV, pl, 0); vk_ddsl(DEV, dsl0, 0); vk_ddsl(DEV, dsl1, 0); vk_ddsl(DEV, dsl2, 0); vk_dsm(DEV, sm, 0); return false }
+	dp := g64(o[..], 0); p := PipeSlot{sm, dsl0, dsl1, dsl2, pl, cp, dp, [], [], [], nsbro, nstrw, nsbrw, nub, set0_rw, 0, true}
+	for k DESC_RING:
+		ls := zb(24); p64(ls, 0, dsl0); p64(ls, 8, dsl1); p64(ls, 16, dsl2); out := zb(24)
+		dai := zb(40); p32(dai, 0, 34); p64(dai, 16, dp); p32(dai, 24, 3); p64(dai, 32, pt(ls[..]))
+		if vk_ads(DEV, pt(dai[..]), pt(out[..])) != 0 { PIPES[s] = p; free_pipe_slot(s); return false }
+		p.ds0.push(g64(out[..], 0)); p.ds1.push(g64(out[..], 8)); p.ds2.push(g64(out[..], 16))
+	PIPES[s] = p; true
+rec_dispatch(ps int, gx int, gy int, gz int, ro_pk int, img_pk int, rw_pk uint, ubo_ptr uint, ubo_len int, barrier bool) bool:
+	if ps < 0 || ps >= PIPES.len || !PIPES[ps].live || !ensure_cb() { return false }
+	idx := PIPES[ps].cur; PIPES[ps].cur = (idx + 1) % DESC_RING
+	d0 := PIPES[ps].ds0[idx]; d1 := PIPES[ps].ds1[idx]; d2 := PIPES[ps].ds2[idx]
+	nw := PIPES[ps].nsbro + PIPES[ps].nstrw + PIPES[ps].nsbrw + PIPES[ps].nub
+	bi := zb(max(nw, 1) * 24); ii := zb(max(nw, 1) * 24); ws := zb(max(nw, 1) * 64)
+	wi ~= 0; bi_i ~= 0; ii_i ~= 0
+	if PIPES[ps].set0_rw:
+		for k PIPES[ps].nsbrw:
+			bs := ((rw_pk >> (k * 8) as uint) & 255) as int
+			p64(bi, bi_i * 24, BUFS[bs].buf); p64(bi, bi_i * 24 + 16, ~(0 as uint))
+			o := wi * 64; p32(ws, o, 35); p64(ws, o + 16, d0); p32(ws, o + 24, k); p32(ws, o + 32, 1); p32(ws, o + 36, 7); p64(ws, o + 48, pt(bi[..]) + (bi_i * 24) as uint)
+			wi += 1; bi_i += 1
+	else:
+		for k PIPES[ps].nsbro:
+			bs := (ro_pk >> (k * 8)) & 255
+			p64(bi, bi_i * 24, BUFS[bs].buf); p64(bi, bi_i * 24 + 16, ~(0 as uint))
+			o := wi * 64; p32(ws, o, 35); p64(ws, o + 16, d0); p32(ws, o + 24, k); p32(ws, o + 32, 1); p32(ws, o + 36, 7); p64(ws, o + 48, pt(bi[..]) + (bi_i * 24) as uint)
+			wi += 1; bi_i += 1
+		for k PIPES[ps].nstrw:
+			is := (img_pk >> (k * 8)) & 255
+			p64(ii, ii_i * 24 + 8, IMGS[is].view); p32(ii, ii_i * 24 + 16, 1)
+			o := wi * 64; p32(ws, o, 35); p64(ws, o + 16, d1); p32(ws, o + 24, k); p32(ws, o + 32, 1); p32(ws, o + 36, 3); p64(ws, o + 40, pt(ii[..]) + (ii_i * 24) as uint)
+			wi += 1; ii_i += 1
+		for k PIPES[ps].nsbrw:
+			bs := ((rw_pk >> (k * 8) as uint) & 255) as int
+			p64(bi, bi_i * 24, BUFS[bs].buf); p64(bi, bi_i * 24 + 16, ~(0 as uint))
+			o := wi * 64; p32(ws, o, 35); p64(ws, o + 16, d1); p32(ws, o + 24, PIPES[ps].nstrw + k); p32(ws, o + 32, 1); p32(ws, o + 36, 7); p64(ws, o + 48, pt(bi[..]) + (bi_i * 24) as uint)
+			wi += 1; bi_i += 1
+		if PIPES[ps].nub > 0:
+			us := UBO_CUR % UBO_SLOTS; UBO_CUR += 1; uoff := us * UBO_STRIDE; ulen := min(max(ubo_len, 16), UBO_STRIDE)
+			if ubo_ptr != 0 && ubo_len > 0 { c_memmove(UBO_MAP + uoff as uint, ubo_ptr, min(ubo_len, UBO_STRIDE) as uint) }
+			p64(bi, bi_i * 24, UBO_BUF); p64(bi, bi_i * 24 + 8, uoff as uint); p64(bi, bi_i * 24 + 16, ulen as uint)
+			o := wi * 64; p32(ws, o, 35); p64(ws, o + 16, d2); p32(ws, o + 24, 0); p32(ws, o + 32, 1); p32(ws, o + 36, 6); p64(ws, o + 48, pt(bi[..]) + (bi_i * 24) as uint)
+			wi += 1; bi_i += 1
+	if wi > 0 { vk_uds(DEV, wi as u32, pt(ws[..]), 0, 0) }
+	if barrier { mbar(0x1040, 0x2068, 0x1800, 0x800) }
+	vk_cbp(CB, 1, PIPES[ps].pipe)
+	if PIPES[ps].set0_rw:
+		dl := zb(8); p64(dl, 0, d0); vk_cbds(CB, 1, PIPES[ps].pl, 0, 1, pt(dl[..]), 0, 0)
+	else:
+		dl := zb(24); p64(dl, 0, d0); p64(dl, 8, d1); p64(dl, 16, d2); vk_cbds(CB, 1, PIPES[ps].pl, 0, 3, pt(dl[..]), 0, 0)
+	vk_cdis(CB, gx as u32, gy as u32, gz as u32)
+	BATCH_OPS += 1; true
+exec_slot(s const byte[:]):
+	op := gu32(s, 0); fl := gu32(s, 4); a0 := g32(s, 8); a1 := g32(s, 12); a2 := g32(s, 16); a3 := g32(s, 20); a4 := g32(s, 24); a5 := g32(s, 28)
+	u0 := g64(s, 32); u1 := g64(s, 40); u2 := g64(s, 48)
+	slab_base := HOST_BASE + SLAB_OFF as uint
+	if op == OP_ALLOC_BUF: alloc_buf(a0, u0 as int, (fl & 1) != 0)
+	else if op == OP_ALLOC_IMAGE: alloc_image(a0, a1, a2)
+	else if op == OP_LOAD_SHADER:
+		if (u0 + u1) as int <= HOST_SLAB_SZ:
+			raw := ffi::bytes(slab_base + u0, u1 as int)
+			load_shader(a0, raw[..], a1, a2, a3, a4)
+	else if op == OP_DMA_TO_BUF:
+		if a0 >= 0 && a0 < BUFS.len && BUFS[a0].live && (u0 + u2) as int <= HOST_SLAB_SZ && (u1 + u2) as int <= BUFS[a0].size:
+			if SHM_VK_BUF != 0 && ensure_cb():
+				mbar(0x4000, 0x800, 0x4000, 0x1000)
+				cp := zb(24); p64(cp, 0, u0); p64(cp, 8, u1); p64(cp, 16, u2)
+				vk_ccb(CB, SHM_VK_BUF, BUFS[a0].buf, 1, pt(cp[..]))
+				mbar(0x1000, 0x68, 0x1000, 0x800); BATCH_OPS += 1
+			else if BUFS[a0].map != 0: c_memmove(BUFS[a0].map + u1, slab_base + u0, u2)
+			else if ensure_stage(u2 as int) && ensure_cb():
+				c_memmove(STAGE_MAP, slab_base + u0, u2)
+				cp := zb(24); p64(cp, 0, 0); p64(cp, 8, u1); p64(cp, 16, u2)
+				vk_ccb(CB, STAGE_BUF, BUFS[a0].buf, 1, pt(cp[..]))
+				mbar(0x1000, 0x68, 0x1000, 0x800); submit_cb()
+	else if op == OP_DMA_FROM_BUF:
+		if a0 >= 0 && a0 < BUFS.len && BUFS[a0].live && (u0 + u2) as int <= HOST_SLAB_SZ && (u1 + u2) as int <= BUFS[a0].size:
+			if SHM_VK_BUF != 0 && ensure_cb():
+				mbar(0x1040, 0x800, 0x1800, 0x1000)
+				cp := zb(24); p64(cp, 0, u1); p64(cp, 8, u0); p64(cp, 16, u2)
+				vk_ccb(CB, BUFS[a0].buf, SHM_VK_BUF, 1, pt(cp[..]))
+				mbar(0x1000, 0x2000, 0x1000, 0x4000); BATCH_OPS += 1
+			else if BUFS[a0].map != 0:
+				submit_cb(); c_memmove(slab_base + u0, BUFS[a0].map + u1, u2)
+			else if ensure_stage(u2 as int) && ensure_cb():
+				mbar(0x1040, 0x800, 0x1800, 0x1000)
+				cp := zb(24); p64(cp, 0, u1); p64(cp, 8, 0); p64(cp, 16, u2)
+				vk_ccb(CB, BUFS[a0].buf, STAGE_BUF, 1, pt(cp[..]))
+				mbar(0x1000, 0x2000, 0x1000, 0x4000); submit_cb()
+				c_memmove(slab_base + u0, STAGE_MAP, u2)
+	else if op == OP_BIND_DISPATCH:
+		uptr := if u2 > 0 && (u1 + u2) as int <= HOST_SLAB_SZ { slab_base + u1 } else { 0 as uint }
+		rec_dispatch(a0, a1, a2, a3, a4, a5, u0, uptr, u2 as int, (fl & 1) != 0)
+	else if op == OP_DMA_TO_IMAGE:
+		if a1 >= 0 && a1 < IMGS.len && IMGS[a1].live && ensure_cb():
+			sb := if a0 == 255 { SHM_VK_BUF } else if a0 >= 0 && a0 < BUFS.len { BUFS[a0].buf } else { 0 as uint }
+			if sb != 0:
+				ibar(IMGS[a1].img, 1, 7, 0x40, 0x1000, 0x800, 0x1000)
+				bic := zb(56); p64(bic, 0, u0); p32(bic, 16, 1); p32(bic, 28, 1); p32(bic, 44, IMGS[a1].w); p32(bic, 48, IMGS[a1].h); p32(bic, 52, 1)
+				vk_ccbi(CB, sb, IMGS[a1].img, 7, 1, pt(bic[..]))
+				ibar(IMGS[a1].img, 7, 1, 0x1000, 0x60, 0x1000, 0x800); BATCH_OPS += 1
+	else if op == OP_PRESENT_VIEWPORT:
+		if a0 >= 0 && a0 < IMGS.len && IMGS[a0].live && ensure_cb():
+			ibar(IMGS[a0].img, 1, 6, 0x1040, 0x800, 0x1800, 0x1000)
+			bic := zb(56); p32(bic, 16, 1); p32(bic, 28, 1); p32(bic, 44, IMGS[a0].w); p32(bic, 48, IMGS[a0].h); p32(bic, 52, 1)
+			vk_ccib(CB, IMGS[a0].img, 6, IMGS[a0].obuf, 1, pt(bic[..]))
+			ibar(IMGS[a0].img, 6, 1, 0x800, 0x60, 0x1000, 0x800)
+			mbar(0x1000, 0x2000, 0x1000, 0x4000)
+			VP_SLOT = a0; VP_X = a1; VP_Y = a2; VP_W = if a3 > 0 { a3 } else { IMGS[a0].w }; VP_H = if a4 > 0 { a4 } else { IMGS[a0].h }; VP_LAYER = a5
+			store_u32(HOST_BASE + HDR_VP_X as uint, VP_X); store_u32(HOST_BASE + HDR_VP_Y as uint, VP_Y)
+			store_u32(HOST_BASE + HDR_VP_W as uint, VP_W); store_u32(HOST_BASE + HDR_VP_H as uint, VP_H)
+			store_u32(HOST_BASE + HDR_VP_LAYER as uint, VP_LAYER); store_u32(HOST_BASE + HDR_VP_READY as uint, 1)
+			VP_DIRTY = true; ATTACHED = true; DEMO_MODE = false; BATCH_OPS += 1
+	else if op == OP_FLUSH:
+		submit_cb()
+poll() int:
+	if HOST_BASE == 0 { return 0 }
+	head := load_u64(HOST_BASE + HDR_HEAD as uint); tail ~= load_u64(HOST_BASE + HDR_TAIL as uint); n ~= 0
+	slot := zb(SLOT_BYTES)
+	while tail < head:
+		addr := HOST_BASE + (SLOTS_OFF + ((tail % RING_CAP as uint) as int) * SLOT_BYTES) as uint
+		ffi::read(addr, slot[..])
+		exec_slot(slot[..])
+		tail += 1; n += 1
+	if n > 0:
+		if CB_OPEN { submit_cb() }
+		store_u64(HOST_BASE + HDR_TAIL as uint, tail)
+	n
+viewport_bytes() byte[>..]:
+	if VP_SLOT >= 0 && VP_SLOT < IMGS.len && IMGS[VP_SLOT].live && IMGS[VP_SLOT].omap != 0 { ffi::bytes(IMGS[VP_SLOT].omap, IMGS[VP_SLOT].w * IMGS[VP_SLOT].h * 4) } else { zb(0) }
+viewport_tex_w() int: if VP_SLOT >= 0 && VP_SLOT < IMGS.len && IMGS[VP_SLOT].live { IMGS[VP_SLOT].w } else { 0 }
+viewport_tex_h() int: if VP_SLOT >= 0 && VP_SLOT < IMGS.len && IMGS[VP_SLOT].live { IMGS[VP_SLOT].h } else { 0 }
+ensure_demo_pipe() bool:
+	if DEMO_PIPE >= 0 { return true }
+	cs := embed_shader("comp", """
+		layout(local_size_x = 16, local_size_y = 16) in;
+		layout(set = 1, binding = 0, rgba8) writeonly uniform image2D out_img;
+		layout(set = 2, binding = 0) uniform U { ivec4 p; };
+		void main() {
+			ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+			if (q.x >= p.x || q.y >= p.y) return;
+			vec2 uv = vec2(q) / vec2(max(p.xy, ivec2(1)));
+			float t = float(p.z) * 0.03;
+			float r = 0.5 + 0.5 * sin(uv.x * 9.0 + t);
+			float g = 0.5 + 0.5 * cos(uv.y * 9.0 - t * 1.3);
+			float b = 0.5 + 0.5 * sin((uv.x + uv.y) * 7.0 + t * 0.7);
+			imageStore(out_img, q, vec4(r, g, b, 0.92));
+		}
+		""")
+	if !load_shader(MAX_PIPES - 1, cs, 0, 0, 1, 1) { return false }
+	DEMO_PIPE = MAX_PIPES - 1; true
+attach_url(url const byte[:], tab int, sw int, sh int) bool:
+	if url.len < 9 || url[..7] != "helium:" || url[7] != '/' || url[8] != '/' { return false }
+	rest := url[9..]
+	nm byte[>..] ~= []; qpos ~= -1
+	for ch, i rest:
+		if ch == '?' && qpos < 0 { qpos = i }
+	path := if qpos >= 0 { rest[..qpos] } else { rest }
+	if path.len > 4 && path[..4] == "shm/":
+		nm.push('/'); nm.append(path[4..])
+	if !open_host(nm[..], DEFAULT_SLAB) { return false }
+	ATTACHED = true; ATTACH_TAB = tab
+	vx ~= 27; vy ~= 77; vw ~= max(sw - 54, 257); vh ~= max(sh - 104, 257); ul ~= 0
+	if qpos >= 0:
+		qs := rest[qpos + 1..]
+		for kv split(qs, '&'):
+			if kv.len > 2 && kv[..2] == "x=": v, ok := parse_int(kv[2..]); if ok { vx = v }
+			else if kv.len > 2 && kv[..2] == "y=": v, ok := parse_int(kv[2..]); if ok { vy = v }
+			else if kv.len > 2 && kv[..2] == "w=": v, ok := parse_int(kv[2..]); if ok { vw = v }
+			else if kv.len > 2 && kv[..2] == "h=": v, ok := parse_int(kv[2..]); if ok { vh = v }
+			else if kv == "underlay=1": ul = 1
+	VP_X = vx; VP_Y = vy; VP_W = vw; VP_H = vh; VP_LAYER = ul
+	DEMO_MODE = !(path.len > 4 && path[..4] == "shm/")
+	true
+step_demo():
+	if !ATTACHED || !DEMO_MODE || VP_W <= 0 || VP_H <= 0 { return }
+	tw := min(max(VP_W, 64), 1024); th := min(max(VP_H, 64), 1024)
+	if !alloc_image(0, tw, th) || !ensure_demo_pipe() { return }
+	u := zb(16); p32(u, 0, tw); p32(u, 4, th); p32(u, 8, DEMO_TICK); DEMO_TICK += 1
+	rec_dispatch(DEMO_PIPE, (tw + 15) / 16, (th + 15) / 16, 1, 0, 0, 0, pt(u[..]), 16, false)
+	ibar(IMGS[0].img, 1, 6, 0x40, 0x800, 0x800, 0x1000)
+	bic := zb(56); p32(bic, 16, 1); p32(bic, 28, 1); p32(bic, 44, tw); p32(bic, 48, th); p32(bic, 52, 1)
+	vk_ccib(CB, IMGS[0].img, 6, IMGS[0].obuf, 1, pt(bic[..]))
+	ibar(IMGS[0].img, 6, 1, 0x800, 0x60, 0x1000, 0x800)
+	mbar(0x1000, 0x2000, 0x1000, 0x4000)
+	submit_cb(); VP_SLOT = 0; VP_DIRTY = true
+shutdown():
+	if CB_OPEN { submit_cb() }
+	if ST == 1:
+		vk_qwi(QUEUE)
+		for i BUFS.len { free_buf_slot(i) }
+		for i PIPES.len { free_pipe_slot(i) }
+		for i IMGS.len { free_img_slot(i) }
+		if SHM_VK_BUF != 0 { vk_db(DEV, SHM_VK_BUF, 0); SHM_VK_BUF = 0 }
+		if SHM_VK_MEM != 0 { vk_fm(DEV, SHM_VK_MEM, 0); SHM_VK_MEM = 0 }
+		if UBO_BUF != 0 { vk_db(DEV, UBO_BUF, 0); UBO_BUF = 0 }
+		if UBO_MEM != 0 { vk_fm(DEV, UBO_MEM, 0); UBO_MEM = 0; UBO_MAP = 0 }
+		if FENCE != 0 { vk_df(DEV, FENCE, 0); FENCE = 0 }
+		if CPOOL != 0 { vk_dcpool(DEV, CPOOL, 0); CPOOL = 0; CB = 0 }
+		if DEV != 0 { vk_dd(DEV, 0); DEV = 0; QUEUE = 0 }
+		if INST != 0 { vk_di(INST, 0); INST = 0 }
+	if HOST_BASE != 0 { c_munmap(HOST_BASE, HOST_TOTAL as uint); HOST_BASE = 0; HOST_TOTAL = 0 }
+	if HOST_FD >= 0 { c_close(HOST_FD as i32); HOST_FD = -1 }
+	if HOST_NAME.len > 0 { tmp byte[>..] ~= []; c_shm_unlink(cz_tmp(HOST_NAME[..], tmp)); HOST_NAME.clear() }
+	ATTACHED = false; DEMO_MODE = false; DEMO_PIPE = -1; VP_DIRTY = false; ST = 0
+```

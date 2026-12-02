@@ -1,0 +1,195 @@
+into ring_test.he
+lang he
+use std, os, ffi, math
+```he
+use dmabuf_vk
+use he_ring
+extern "libc.so.6" {
+	c_fork() i32 = "fork";
+	c_waitpid(pid i32, st uint, opt i32) i32 = "waitpid";
+	c_exit(code i32) = "exit";
+	c_exit_now(code i32) = "_exit";
+}
+extern f32_bits(x f32) u32 = "hr_f32_bits"
+extern f32_from_bits(b u32) f32 = "hr_f32_from_bits"
+put_f32(b byte[>..]&, o int, x f32): he_ring::p32(b, o, f32_bits(x) as! int)
+get_f32(b const byte[:], o int) f32: f32_from_bits(he_ring::gu32(b, o) as! u32)
+test_dmabuf() bool:
+	if !dmabuf_vk::init() { write_stderr("FAIL: dmabuf_vk init failed\n"); return false }
+	w := 256; h := 256; bg := he_ring::zb(w * h * 4)
+	for y h:
+		for x w:
+			o := (y * w + x) * 4
+			bg[o] = ((x * 7 + y * 3) & 255) as! byte
+			bg[o + 1] = ((x * 11 + y * 5) & 255) as! byte
+			bg[o + 2] = ((x * 13 + y * 17) & 255) as! byte
+			bg[o + 3] = 255
+	pw := 37; ph := 27; px := 17; py := 27; pop := he_ring::zb(pw * ph * 4)
+	for i pw * ph { o := i * 4; pop[o] = 0x27; pop[o + 1] = 0x77; pop[o + 2] = 0xD7; pop[o + 3] = 0xFF }
+	stride ~= 0; sz ~= 0 as uint; mod ~= 0 as uint
+	fd := dmabuf_vk::export_test_dmabuf(w, h, bg[..], stride, sz, mod)
+	if fd < 0 { write_stderr("FAIL: export_test_dmabuf failed\n"); dmabuf_vk::shutdown(); return false }
+	ok := dmabuf_vk::import_dmabuf([fd], [stride], [0 as uint], [sz], 1, mod, true, w, h, pop[..], px, py, pw, ph)
+	dmabuf_vk::close_fd(fd)
+	if !ok { write_stderr("FAIL: import_dmabuf failed\n"); dmabuf_vk::shutdown(); return false }
+	out := dmabuf_vk::frame_bytes(); bad ~= 0
+	if out.len != w * h * 4 { bad = 1 }
+	else:
+		for y h:
+			for x w:
+				o := (y * w + x) * 4
+				in_pop := x >= px && x < px + pw && y >= py && y < py + ph
+				eb := if in_pop { 0x27 as byte } else { ((x * 7 + y * 3) & 255) as! byte }
+				eg := if in_pop { 0x77 as byte } else { ((x * 11 + y * 5) & 255) as! byte }
+				er := if in_pop { 0xD7 as byte } else { ((x * 13 + y * 17) & 255) as! byte }
+				if out[o] != eb || out[o + 1] != eg || out[o + 2] != er || out[o + 3] != 255 { bad += 1 }
+	print("dmabuf_vk device=", dmabuf_vk::device_name(), " stride=", stride, " size=", sz, " imports=", dmabuf_vk::IMPORTS, " pixel_errors=", bad)
+	dmabuf_vk::shutdown()
+	bad == 0
+main():
+	if !test_dmabuf() { flush_stdout(); c_exit(1) }
+	if !he_ring::open_host("", he_ring::DEFAULT_SLAB) { write_stderr("FAIL: he_ring open_host failed\n"); flush_stdout(); c_exit(1) }
+	rname := copy(he_ring::ring_name())
+	fs_path := he_ring::shm_fs_path(rname[..])
+	if !file_exists(fs_path[..]) { write_stderr("FAIL: shm file missing\n"); he_ring::shutdown(); flush_stdout(); c_exit(1) }
+	print("he_ring host=", fs_path, " device=", he_ring::device_name(), " rebar=", he_ring::has_rebar(), " shm_zero_copy=", he_ring::SHM_VK_BUF != 0)
+	cs_math := embed_shader("comp", """
+		layout(local_size_x = 64) in;
+		layout(set = 0, binding = 0) readonly buffer BA { float a[]; };
+		layout(set = 0, binding = 1) readonly buffer BB { float b[]; };
+		layout(set = 1, binding = 0) buffer BC { float c[]; };
+		layout(set = 2, binding = 0) uniform U { vec4 p; };
+		void main() {
+			uint i = gl_GlobalInvocationID.x;
+			c[i] = a[i] * p.x + b[i] + p.y;
+		}
+		""")
+	cs_scale := embed_shader("comp", """
+		layout(local_size_x = 64) in;
+		layout(set = 1, binding = 0) buffer BC { float c[]; };
+		void main() {
+			uint i = gl_GlobalInvocationID.x;
+			c[i] = c[i] * 2.0 + 1.0;
+		}
+		""")
+	cs_rgba := embed_shader("comp", """
+		layout(local_size_x = 16, local_size_y = 16) in;
+		layout(set = 1, binding = 0, rgba8) writeonly uniform image2D out_img;
+		layout(set = 2, binding = 0) uniform U { ivec4 vp; };
+		void main() {
+			ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+			if (q.x >= vp.x || q.y >= vp.y) return;
+			uint s = uint(vp.z);
+			uint r = (uint(q.x) * 3u + s) & 255u;
+			uint g = (uint(q.y) * 5u + s) & 255u;
+			uint b = ((uint(q.x) ^ uint(q.y)) + s) & 255u;
+			imageStore(out_img, q, vec4(float(r), float(g), float(b), 255.0) / 255.0);
+		}
+		""")
+	spv_off := he_ring::gu32(cs_scale, 32); spv_len := he_ring::gu32(cs_scale, 36)
+	raw_spv := cs_scale[spv_off..spv_off + spv_len]
+	n_elem := 65536; bsz := n_elem * 4; vw := 512; vh := 512; seed := 77
+	off_s0 := 0; off_s1 := 8192; off_s2 := 16384; off_u0 := 24576; off_u1 := 24832
+	off_a := 32768; off_b := off_a + bsz; off_c := off_b + bsz
+	pid := c_fork()
+	if pid < 0 { write_stderr("FAIL: fork failed\n"); he_ring::shutdown(); flush_stdout(); c_exit(1) }
+	if pid == 0:
+		cli := he_ring::connect(rname[..])
+		if cli.base == 0 { c_exit_now(2) }
+		in_a := he_ring::zb(bsz); in_b := he_ring::zb(bsz)
+		for i n_elem { put_f32(in_a, i * 4, ((i % 257) as f32) * 0.5); put_f32(in_b, i * 4, ((i % 17) as f32) * 1.25) }
+		u0 := he_ring::zb(16); put_f32(u0, 0, 3.5); put_f32(u0, 4, 7.25)
+		u1 := he_ring::zb(16); he_ring::p32(u1, 0, vw); he_ring::p32(u1, 4, vh); he_ring::p32(u1, 8, seed)
+		he_ring::slab_write(cli, off_s0, cs_math); he_ring::slab_write(cli, off_s1, raw_spv); he_ring::slab_write(cli, off_s2, cs_rgba)
+		he_ring::slab_write(cli, off_u0, u0[..]); he_ring::slab_write(cli, off_u1, u1[..])
+		he_ring::slab_write(cli, off_a, in_a[..]); he_ring::slab_write(cli, off_b, in_b[..])
+		he_ring::cmd_alloc_buf(cli, 0, bsz, false); he_ring::cmd_alloc_buf(cli, 1, bsz, false); he_ring::cmd_alloc_buf(cli, 2, bsz, true)
+		he_ring::cmd_alloc_image(cli, 0, vw, vh)
+		he_ring::cmd_load_shader(cli, 0, off_s0, cs_math.len, 0, 0, 0, 0)
+		he_ring::cmd_load_shader(cli, 1, off_s1, raw_spv.len, 0, 1, 0, 0)
+		he_ring::cmd_load_shader(cli, 2, off_s2, cs_rgba.len, 0, 0, 0, 0)
+		he_ring::cmd_dma_to_buf(cli, 0, off_a, 0, bsz); he_ring::cmd_dma_to_buf(cli, 1, off_b, 0, bsz)
+		empty_i int[>..] ~= []
+		he_ring::cmd_dispatch(cli, 0, n_elem / 64, 1, 1, [0, 1], [2], empty_i[..], off_u0, 16, false)
+		he_ring::cmd_dispatch(cli, 1, n_elem / 64, 1, 1, empty_i[..], [2], empty_i[..], 0, 0, true)
+		he_ring::cmd_dispatch(cli, 2, vw / 16, vh / 16, 1, empty_i[..], empty_i[..], [0], off_u1, 16, false)
+		he_ring::cmd_dma_from_buf(cli, 2, 0, off_c, bsz)
+		he_ring::cmd_present_viewport(cli, 0, 37, 77, vw, vh, false)
+		tgt := he_ring::cmd_flush(cli)
+		done := he_ring::wait_batch(cli, tgt, 7000)
+		he_ring::disconnect(cli)
+		c_exit_now(if done { 0 } else { 3 })
+	wst := he_ring::zb(4); waited ~= 0
+	t_start := clock_ns()
+	while waited == 0 && clock_ns() - t_start < 7000000000:
+		he_ring::poll()
+		waited = c_waitpid(pid as i32, he_ring::pt(wst[..]), 1) as int
+		if waited == 0 { sleep_ms(1) }
+	he_ring::poll()
+	if waited != pid || he_ring::gu32(wst[..], 0) != 0 { write_stderr("FAIL: child producer failed\n"); he_ring::shutdown(); flush_stdout(); c_exit(1) }
+	out_c := he_ring::zb(bsz); ffi::read(he_ring::HOST_BASE + (he_ring::SLAB_OFF + off_c) as uint, out_c[..])
+	rebar_c := he_ring::zb(bsz); ffi::read(he_ring::rebar_ptr(2), rebar_c[..])
+	num_err ~= 0; rebar_err ~= 0
+	for i n_elem:
+		ai := ((i % 257) as f32) * 0.5; bi := ((i % 17) as f32) * 1.25
+		want := (ai * 3.5 + bi + 7.25) * 2.0 + 1.0
+		got := get_f32(out_c[..], i * 4); rgot := get_f32(rebar_c[..], i * 4)
+		if abs((got - want) as real) > 1.0e-4 { num_err += 1 }
+		if abs((rgot - want) as real) > 1.0e-4 { rebar_err += 1 }
+	vpx := he_ring::viewport_bytes(); px_err ~= 0
+	if vpx.len != vw * vh * 4 || he_ring::VP_X != 37 || he_ring::VP_Y != 77 || he_ring::VP_W != vw || he_ring::VP_H != vh { px_err = 1 }
+	else:
+		for y vh:
+			for x vw:
+				o := (y * vw + x) * 4
+				er := ((x * 3 + seed) & 255) as! byte
+				eg := ((y * 5 + seed) & 255) as! byte
+				eb := (((x ^ y) + seed) & 255) as! byte
+				if vpx[o] != er || vpx[o + 1] != eg || vpx[o + 2] != eb || vpx[o + 3] != 255 { px_err += 1 }
+	print("spsc_cross_proc elements=", n_elem, " num_errors=", num_err, " rebar_errors=", rebar_err, " viewport=", vw, "x", vh, " rect=", he_ring::VP_X, ",", he_ring::VP_Y, " pixel_errors=", px_err)
+	if num_err != 0 || rebar_err != 0 || px_err != 0 { he_ring::shutdown(); flush_stdout(); c_exit(1) }
+	cli := he_ring::connect(rname[..]); empty_i int[>..] ~= []
+	for w 37 { he_ring::cmd_dispatch(cli, 1, 64, 1, 1, empty_i[..], [2], empty_i[..], 0, 0, false); he_ring::cmd_flush(cli); he_ring::poll() }
+	lat_iters := 700; t_lat0 := clock_ns(); gpu_ns_sum ~= 0 as uint
+	for it lat_iters:
+		he_ring::cmd_dispatch(cli, 1, 64, 1, 1, empty_i[..], [2], empty_i[..], 0, 0, false)
+		he_ring::cmd_flush(cli); he_ring::poll()
+		gpu_ns_sum += he_ring::last_gpu_ns(cli)
+	lat_total_ns := clock_ns() - t_lat0
+	lat_us := (lat_total_ns as real) / (lat_iters as real * 1000.0)
+	gpu_us := (gpu_ns_sum as real) / (lat_iters as real * 1000.0)
+	batch_iters := 177; batch_k := 7; t_bat0 := clock_ns()
+	for it batch_iters:
+		for k batch_k { he_ring::cmd_dispatch(cli, 1, 64, 1, 1, empty_i[..], [2], empty_i[..], 0, 0, k > 0) }
+		he_ring::cmd_flush(cli); he_ring::poll()
+	bat_disp_us := ((clock_ns() - t_bat0) as real) / ((batch_iters * batch_k) as real * 1000.0)
+	cs_bw := embed_shader("comp", """
+		layout(local_size_x = 256) in;
+		layout(set = 0, binding = 0) readonly buffer BA { vec4 a[]; };
+		layout(set = 0, binding = 1) readonly buffer BB { vec4 b[]; };
+		layout(set = 1, binding = 0) buffer BC { vec4 c[]; };
+		void main() {
+			uint i = gl_GlobalInvocationID.x;
+			c[i] = a[i] * 1.5 + b[i];
+		}
+		""")
+	he_ring::slab_write(cli, off_s0, cs_bw)
+	he_ring::cmd_load_shader(cli, 3, off_s0, cs_bw.len, 0, 0, 0, 0)
+	bw_vecs := 4194304; bw_bytes := bw_vecs * 16
+	he_ring::cmd_alloc_buf(cli, 3, bw_bytes, false); he_ring::cmd_alloc_buf(cli, 4, bw_bytes, false); he_ring::cmd_alloc_buf(cli, 5, bw_bytes, false)
+	he_ring::cmd_flush(cli); he_ring::poll()
+	for w 7 { he_ring::cmd_dispatch(cli, 3, bw_vecs / 256, 1, 1, [3, 4], [5], empty_i[..], 0, 0, false); he_ring::cmd_flush(cli); he_ring::poll() }
+	bw_subs := 17; bw_batch := 7; t_bw0 := clock_ns()
+	for s bw_subs:
+		for k bw_batch { he_ring::cmd_dispatch(cli, 3, bw_vecs / 256, 1, 1, [3, 4], [5], empty_i[..], 0, 0, true) }
+		he_ring::cmd_flush(cli); he_ring::poll()
+	bw_sec := ((clock_ns() - t_bw0) as real) * 1.0e-9
+	total_bytes := (bw_subs * bw_batch) as real * (bw_bytes as real * 3.0)
+	gbps := (total_bytes / bw_sec) * 1.0e-9
+	he_ring::disconnect(cli)
+	he_ring::shutdown()
+	shm_clean := !file_exists(fs_path[..])
+	print("bench single_submit_us=", lat_us, " gpu_fence_us=", gpu_us, " batched7_dispatch_us=", bat_disp_us, " triad_gbps=", gbps, " shm_clean=", shm_clean)
+	if !shm_clean { write_stderr("FAIL: /dev/shm segment not cleaned\n"); flush_stdout(); c_exit(1) }
+	print("RING_TEST_PASS")
+```

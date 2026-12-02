@@ -1,0 +1,309 @@
+namespace dmabuf_vk
+use os
+use ffi
+extern "libvulkan.so.1?" {
+	vk_ci(ci uint, a uint, o uint) i32 = "vkCreateInstance";
+	vk_di(i uint, a uint) = "vkDestroyInstance";
+	vk_epd(i uint, n uint, o uint) i32 = "vkEnumeratePhysicalDevices";
+	vk_gpp(p uint, o uint) = "vkGetPhysicalDeviceProperties";
+	vk_edep(p uint, l uint, n uint, o uint) i32 = "vkEnumerateDeviceExtensionProperties";
+	vk_gqf(p uint, n uint, o uint) = "vkGetPhysicalDeviceQueueFamilyProperties";
+	vk_gmp(p uint, o uint) = "vkGetPhysicalDeviceMemoryProperties";
+	vk_cd(p uint, ci uint, a uint, o uint) i32 = "vkCreateDevice";
+	vk_dd(d uint, a uint) = "vkDestroyDevice";
+	vk_gdq(d uint, f u32, i u32, o uint) = "vkGetDeviceQueue";
+	vk_gdpa(d uint, n uint) uint = "vkGetDeviceProcAddr";
+	vk_cb(d uint, ci uint, a uint, o uint) i32 = "vkCreateBuffer";
+	vk_db(d uint, b uint, a uint) = "vkDestroyBuffer";
+	vk_bmr(d uint, b uint, o uint) = "vkGetBufferMemoryRequirements";
+	vk_cimg(d uint, ci uint, a uint, o uint) i32 = "vkCreateImage";
+	vk_dimg(d uint, im uint, a uint) = "vkDestroyImage";
+	vk_imr(d uint, im uint, o uint) = "vkGetImageMemoryRequirements";
+	vk_igsr(d uint, im uint, sr uint, o uint) = "vkGetImageSubresourceLayout";
+	vk_am(d uint, ci uint, a uint, o uint) i32 = "vkAllocateMemory";
+	vk_fm(d uint, m uint, a uint) = "vkFreeMemory";
+	vk_bbm(d uint, b uint, m uint, off uint) i32 = "vkBindBufferMemory";
+	vk_bim(d uint, im uint, m uint, off uint) i32 = "vkBindImageMemory";
+	vk_mm(d uint, m uint, off uint, sz uint, f u32, o uint) i32 = "vkMapMemory";
+	vk_ccpool(d uint, ci uint, a uint, o uint) i32 = "vkCreateCommandPool";
+	vk_dcpool(d uint, p uint, a uint) = "vkDestroyCommandPool";
+	vk_acb(d uint, ci uint, o uint) i32 = "vkAllocateCommandBuffers";
+	vk_bcb(c uint, bi uint) i32 = "vkBeginCommandBuffer";
+	vk_ecb(c uint) i32 = "vkEndCommandBuffer";
+	vk_rcb(c uint, f u32) i32 = "vkResetCommandBuffer";
+	vk_cpb(c uint, s u32, d u32, f u32, mn u32, m uint, bn u32, b uint, inn u32, im uint) = "vkCmdPipelineBarrier";
+	vk_cci(c uint, si uint, sl u32, di uint, dl u32, rn u32, r uint) = "vkCmdCopyImage";
+	vk_cbi(c uint, si uint, sl u32, di uint, dl u32, rn u32, r uint, flt u32) = "vkCmdBlitImage";
+	vk_ccib(c uint, si uint, sl u32, db uint, rn u32, r uint) = "vkCmdCopyImageToBuffer";
+	vk_ccbi(c uint, sb uint, di uint, dl u32, rn u32, r uint) = "vkCmdCopyBufferToImage";
+	vk_qs(q uint, n u32, s uint, f uint) i32 = "vkQueueSubmit";
+	vk_qwi(q uint) i32 = "vkQueueWaitIdle";
+}
+extern "libc.so.6" {
+	c_dup(fd i32) i32 = "dup";
+	c_close(fd i32) i32 = "close";
+	c_setenv(n uint, v uint, o i32) i32 = "setenv";
+}
+extern cc3(f int, a int, b int, c int) int = "!cc3"
+extern cc4(f int, a int, b int, c int, d int) int = "!cc4"
+CEF_AP_PLANES := 8
+CEF_AP_PLANE_SZ := 32
+CEF_AP_STRIDE := 0
+CEF_AP_OFFSET := 8
+CEF_AP_SIZE := 16
+CEF_AP_FD := 24
+CEF_AP_COUNT := 136
+CEF_AP_MOD := 144
+CEF_AP_FMT := 152
+CEF_AP_CODED_W := 176
+CEF_AP_CODED_H := 180
+CEF_AP_VIS_W := 192
+CEF_AP_VIS_H := 196
+DRM_MOD_INVALID := 0x00FFFFFFFFFFFFFF as uint
+VK_HANDLE_DMABUF := 0x200
+var ST int = 0
+var INST uint = 0
+var PHYS uint = 0
+var DEV uint = 0
+var QUEUE uint = 0
+var QFAM int = -1
+var CPOOL uint = 0
+var CB uint = 0
+var MEMP byte[>..] = []
+var DEV_NAME byte[>..] = []
+var HAS_MOD bool = false
+var FN_FD_PROPS uint = 0
+var FN_GET_FD uint = 0
+var COMP_IMG uint = 0
+var COMP_MEM uint = 0
+var OUT_BUF uint = 0
+var OUT_MEM uint = 0
+var OUT_MAP uint = 0
+var POP_BUF uint = 0
+var POP_MEM uint = 0
+var POP_MAP uint = 0
+var OUT_W int = 0
+var OUT_H int = 0
+var IMPORTS int = 0
+p32(b byte[>..]&, o int, v int): for k 4 { b[o + k] = ((v >> (k * 8)) & 255) as! byte }
+p64(b byte[>..]&, o int, v uint): for k 8 { b[o + k] = ((v >> (k * 8) as uint) & 255) as! byte }
+g32(b const byte[:], o int) int: v ~= 0; for k 4 { v |= (b[o + k] as int) << (k * 8) } if v >= 2147483648 { v - 4294967296 } else { v }
+gu32(b const byte[:], o int) int: v ~= 0; for k 4 { v |= (b[o + k] as int) << (k * 8) } v
+g64(b const byte[:], o int) uint: v ~= 0 as uint; for k 8 { v |= (b[o + k] as uint) << (k * 8) as uint } v
+zb(n int) byte[>..]: b byte[>..] ~= []; b.resize(n, 0); b
+pt(b const byte[:]) uint: ffi::ptr(b)
+r32(p uint) int: s := ffi::bytes(p, 4); g32(s[..], 0)
+ru32(p uint) int: s := ffi::bytes(p, 4); gu32(s[..], 0)
+ru64(p uint) uint: s := ffi::bytes(p, 8); g64(s[..], 0)
+device_name() const byte[:]: DEV_NAME[..]
+has_ext(pd uint, x const byte[:]) bool:
+	n := zb(8); vk_edep(pd, 0, pt(n[..]), 0); c := gu32(n[..], 0)
+	if c <= 0 { return false }
+	e := zb(260 * c + 8); vk_edep(pd, 0, pt(n[..]), pt(e[..])); f ~= false
+	for i c:
+		s := ffi::cstr(pt(e[..]) + (i * 260) as uint)
+		if s[..] == x { f = true }
+	f
+mtype(bits int, wants const int[:]) int:
+	t ~= -1
+	for w wants:
+		for i gu32(MEMP[..], 0):
+			if t < 0 && (bits & (1 << i)) != 0 && (gu32(MEMP[..], 4 + i * 8) & w) == w { t = i }
+	t
+init() bool:
+	if ST != 0 { return ST == 1 }
+	ST = 2
+	off byte[>..] ~= []
+	if env("AMNI_CEF_SW", off) && off[..] == "1" { return false }
+	c_setenv(pt("MESA_VK_IGNORE_CONFORMANCE_WARNING\0"), pt("1\0"), 0)
+	nm := "amni-dmabuf\0"; app := zb(48); p64(app, 16, pt(nm)); p32(app, 24, 1); p64(app, 32, pt(nm)); p32(app, 40, 1); p32(app, 44, (1 << 22) | (2 << 12))
+	ici := zb(64); p32(ici, 0, 1); p64(ici, 24, pt(app[..])); o := zb(8)
+	if vk_ci(pt(ici[..]), 0, pt(o[..])) != 0 { return false }
+	INST = g64(o[..], 0); nd := zb(8); p32(nd, 0, 17); ds := zb(17 * 8)
+	if vk_epd(INST, pt(nd[..]), pt(ds[..])) < 0 { return false }
+	pick ~= -1; best ~= -1
+	for i gu32(nd[..], 0):
+		pd := g64(ds[..], i * 8); pp := zb(1024); vk_gpp(pd, pt(pp[..])); ty := gu32(pp[..], 16)
+		r := if ty == 2 { 3 } else if ty == 1 { 2 } else if ty == 3 { 1 } else { -1 }
+		if r > best && gu32(pp[..], 0) >= ((1 << 22) | (2 << 12)) && has_ext(pd, "VK_KHR_external_memory_fd") && has_ext(pd, "VK_EXT_external_memory_dma_buf") { pick = i; best = r }
+	if pick < 0 { vk_di(INST, 0); INST = 0; return false }
+	PHYS = g64(ds[..], pick * 8); pp := zb(1024); vk_gpp(PHYS, pt(pp[..])); DEV_NAME = ffi::cstr(pt(pp[..]) + 20)
+	HAS_MOD = has_ext(PHYS, "VK_EXT_image_drm_format_modifier") && has_ext(PHYS, "VK_KHR_image_format_list")
+	nq := zb(8); p32(nq, 0, 17); qf := zb(24 * 17); vk_gqf(PHYS, pt(nq[..]), pt(qf[..])); QFAM = -1
+	for i gu32(nq[..], 0):
+		if QFAM < 0 && (gu32(qf[..], i * 24) & 1) != 0 { QFAM = i }
+	if QFAM < 0 { vk_di(INST, 0); INST = 0; return false }
+	pr := zb(4); p32(pr, 0, 0x3F800000); qci := zb(40); p32(qci, 0, 2); p32(qci, 20, QFAM); p32(qci, 24, 1); p64(qci, 32, pt(pr[..]))
+	exts byte[:][>..] ~= ["VK_KHR_external_memory_fd", "VK_EXT_external_memory_dma_buf"]
+	if HAS_MOD { exts.push("VK_KHR_image_format_list"); exts.push("VK_EXT_image_drm_format_modifier") }
+	xs := zb(exts.len * 8); xn byte[>..] ~= []
+	for x exts { xn.append(x); xn.push(0) }
+	q ~= 0
+	for x, i exts { p64(xs, i * 8, pt(xn[..]) + q as uint); q += x.len + 1 }
+	dci := zb(72); p32(dci, 0, 3); p32(dci, 20, 1); p64(dci, 24, pt(qci[..])); p32(dci, 48, exts.len); p64(dci, 56, pt(xs[..]))
+	if vk_cd(PHYS, pt(dci[..]), 0, pt(o[..])) != 0 { vk_di(INST, 0); INST = 0; return false }
+	DEV = g64(o[..], 0); MEMP = zb(520); vk_gmp(PHYS, pt(MEMP[..])); vk_gdq(DEV, QFAM as u32, 0, pt(o[..])); QUEUE = g64(o[..], 0)
+	FN_FD_PROPS = vk_gdpa(DEV, pt("vkGetMemoryFdPropertiesKHR\0"))
+	FN_GET_FD = vk_gdpa(DEV, pt("vkGetMemoryFdKHR\0"))
+	cpci := zb(24); p32(cpci, 0, 39); p32(cpci, 16, 2); p32(cpci, 20, QFAM)
+	if vk_ccpool(DEV, pt(cpci[..]), 0, pt(o[..])) != 0 { shutdown(); return false }
+	CPOOL = g64(o[..], 0); cbi := zb(32); p32(cbi, 0, 40); p64(cbi, 16, CPOOL); p32(cbi, 28, 1)
+	if vk_acb(DEV, pt(cbi[..]), pt(o[..])) != 0 { shutdown(); return false }
+	CB = g64(o[..], 0); ST = 1; true
+free_target():
+	if COMP_IMG != 0 { vk_dimg(DEV, COMP_IMG, 0); COMP_IMG = 0 }
+	if COMP_MEM != 0 { vk_fm(DEV, COMP_MEM, 0); COMP_MEM = 0 }
+	if OUT_BUF != 0 { vk_db(DEV, OUT_BUF, 0); OUT_BUF = 0 }
+	if OUT_MEM != 0 { vk_fm(DEV, OUT_MEM, 0); OUT_MEM = 0; OUT_MAP = 0 }
+	if POP_BUF != 0 { vk_db(DEV, POP_BUF, 0); POP_BUF = 0 }
+	if POP_MEM != 0 { vk_fm(DEV, POP_MEM, 0); POP_MEM = 0; POP_MAP = 0 }
+	OUT_W = 0; OUT_H = 0
+alloc_host_buf(sz int, usage int, ob uint&, om uint&, omap uint&) bool:
+	bci := zb(56); p32(bci, 0, 12); p64(bci, 24, max(sz, 16) as uint); p32(bci, 32, usage); o := zb(8)
+	if vk_cb(DEV, pt(bci[..]), 0, pt(o[..])) != 0 { return false }
+	b := g64(o[..], 0); rq := zb(24); vk_bmr(DEV, b, pt(rq[..])); mt := mtype(gu32(rq[..], 16), [7, 2 | 4])
+	if mt < 0 { vk_db(DEV, b, 0); return false }
+	mai := zb(32); p32(mai, 0, 5); p64(mai, 16, g64(rq[..], 0)); p32(mai, 24, mt)
+	if vk_am(DEV, pt(mai[..]), 0, pt(o[..])) != 0 { vk_db(DEV, b, 0); return false }
+	m := g64(o[..], 0); mp := zb(8)
+	if vk_bbm(DEV, b, m, 0) != 0 || vk_mm(DEV, m, 0, g64(rq[..], 0), 0, pt(mp[..])) != 0 { vk_db(DEV, b, 0); vk_fm(DEV, m, 0); return false }
+	ob = b; om = m; omap = g64(mp[..], 0); true
+ensure_target(w int, h int) bool:
+	if w <= 0 || h <= 0 { return false }
+	if COMP_IMG != 0 && OUT_W == w && OUT_H == h { return true }
+	free_target()
+	ici := zb(88); p32(ici, 0, 14); p32(ici, 20, 1); p32(ici, 24, 44); p32(ici, 28, w); p32(ici, 32, h); p32(ici, 36, 1)
+	p32(ici, 40, 1); p32(ici, 44, 1); p32(ici, 48, 1); p32(ici, 52, 0); p32(ici, 56, 7); p32(ici, 80, 0); o := zb(8)
+	if vk_cimg(DEV, pt(ici[..]), 0, pt(o[..])) != 0 { return false }
+	COMP_IMG = g64(o[..], 0); rq := zb(24); vk_imr(DEV, COMP_IMG, pt(rq[..])); mt := mtype(gu32(rq[..], 16), [1, 7, 0])
+	if mt < 0 { free_target(); return false }
+	mai := zb(32); p32(mai, 0, 5); p64(mai, 16, g64(rq[..], 0)); p32(mai, 24, mt)
+	if vk_am(DEV, pt(mai[..]), 0, pt(o[..])) != 0 { free_target(); return false }
+	COMP_MEM = g64(o[..], 0)
+	if vk_bim(DEV, COMP_IMG, COMP_MEM, 0) != 0 { free_target(); return false }
+	bytes := w * h * 4
+	if !alloc_host_buf(bytes, 3, OUT_BUF, OUT_MEM, OUT_MAP) || !alloc_host_buf(bytes, 1, POP_BUF, POP_MEM, POP_MAP) { free_target(); return false }
+	OUT_W = w; OUT_H = h; true
+ibar(img uint, old_l int, new_l int, sa int, da int, ss int, ds int):
+	b := zb(72); p32(b, 0, 45); p32(b, 16, sa); p32(b, 20, da); p32(b, 24, old_l); p32(b, 28, new_l); p32(b, 32, -1); p32(b, 36, -1)
+	p64(b, 40, img); p32(b, 48, 1); p32(b, 56, 1); p32(b, 64, 1)
+	vk_cpb(CB, ss as u32, ds as u32, 0, 0, 0, 0, 0, 1, pt(b[..]))
+import_dmabuf(fds const int[:], strides const int[:], offsets const uint[:], sizes const uint[:], nplanes int, modifier uint, bgra bool, w int, h int, pop const byte[:], px int, py int, pw int, ph int) bool:
+	if !init() || nplanes <= 0 || fds.len <= 0 || fds[0] < 0 || w <= 0 || h <= 0 || !ensure_target(w, h) { return false }
+	dfd := c_dup(fds[0] as i32)
+	if dfd < 0 { return false }
+	fmt := if bgra { 44 } else { 37 }
+	ext_ci := zb(24); p32(ext_ci, 0, 1000072001); p32(ext_ci, 16, VK_HANDLE_DMABUF)
+	np := min(nplanes, 4); pls := zb(40 * np)
+	for i np { p64(pls, i * 40, offsets[i]); p64(pls, i * 40 + 8, sizes[i]); p64(pls, i * 40 + 16, strides[i] as uint) }
+	mod_ci := zb(40); p32(mod_ci, 0, 1000158004); p64(mod_ci, 8, pt(ext_ci[..])); p64(mod_ci, 16, modifier); p32(mod_ci, 24, np); p64(mod_ci, 32, pt(pls[..]))
+	ici := zb(88); p32(ici, 0, 14); p32(ici, 20, 1); p32(ici, 24, fmt); p32(ici, 28, w); p32(ici, 32, h); p32(ici, 36, 1)
+	p32(ici, 40, 1); p32(ici, 44, 1); p32(ici, 48, 1); p32(ici, 56, 1); p32(ici, 80, 0); o := zb(8); img ~= 0 as uint
+	if HAS_MOD && modifier != DRM_MOD_INVALID:
+		p64(ici, 8, pt(mod_ci[..])); p32(ici, 52, 1000158000)
+		if vk_cimg(DEV, pt(ici[..]), 0, pt(o[..])) == 0 { img = g64(o[..], 0) }
+	if img == 0:
+		p64(ici, 8, pt(ext_ci[..])); p32(ici, 52, if modifier == 0 { 1 } else { 0 })
+		if vk_cimg(DEV, pt(ici[..]), 0, pt(o[..])) != 0 { c_close(dfd as i32); return false }
+		img = g64(o[..], 0)
+	rq := zb(24); vk_imr(DEV, img, pt(rq[..])); bits ~= gu32(rq[..], 16)
+	if FN_FD_PROPS != 0:
+		fdp := zb(24); p32(fdp, 0, 1000074001)
+		if (cc4(FN_FD_PROPS as! int, DEV as! int, VK_HANDLE_DMABUF, dfd, pt(fdp[..]) as! int) & 0xFFFFFFFF) == 0 { bits &= gu32(fdp[..], 16) }
+	mt := mtype(bits, [1, 7, 2 | 4, 0])
+	if mt < 0 { vk_dimg(DEV, img, 0); c_close(dfd as i32); return false }
+	min_sz ~= g64(rq[..], 0)
+	for i np:
+		end := offsets[i] + sizes[i]
+		if sizes[i] > 0 && end > min_sz { min_sz = end }
+	ded := zb(32); p32(ded, 0, 1000127001); p64(ded, 16, img)
+	imp := zb(24); p32(imp, 0, 1000074000); p64(imp, 8, pt(ded[..])); p32(imp, 16, VK_HANDLE_DMABUF); p32(imp, 20, dfd)
+	mai := zb(32); p32(mai, 0, 5); p64(mai, 8, pt(imp[..])); p64(mai, 16, min_sz); p32(mai, 24, mt)
+	if vk_am(DEV, pt(mai[..]), 0, pt(o[..])) != 0 { vk_dimg(DEV, img, 0); c_close(dfd as i32); return false }
+	mem := g64(o[..], 0)
+	if vk_bim(DEV, img, mem, 0) != 0 { vk_dimg(DEV, img, 0); vk_fm(DEV, mem, 0); return false }
+	vk_rcb(CB, 0); bgi := zb(32); p32(bgi, 0, 42); p32(bgi, 16, 1)
+	if vk_bcb(CB, pt(bgi[..])) != 0 { vk_dimg(DEV, img, 0); vk_fm(DEV, mem, 0); return false }
+	ibar(img, 1, 6, 0, 0x800, 1, 0x1000)
+	ibar(COMP_IMG, 0, 7, 0, 0x1000, 1, 0x1000)
+	if bgra:
+		cp := zb(68); p32(cp, 0, 1); p32(cp, 12, 1); p32(cp, 28, 1); p32(cp, 40, 1); p32(cp, 56, w); p32(cp, 60, h); p32(cp, 64, 1)
+		vk_cci(CB, img, 6, COMP_IMG, 7, 1, pt(cp[..]))
+	else:
+		bl := zb(80); p32(bl, 0, 1); p32(bl, 12, 1); p32(bl, 28, w); p32(bl, 32, h); p32(bl, 36, 1); p32(bl, 40, 1); p32(bl, 52, 1); p32(bl, 68, w); p32(bl, 72, h); p32(bl, 76, 1)
+		vk_cbi(CB, img, 6, COMP_IMG, 7, 1, pt(bl[..]), 0)
+	if pop.len > 0 && pw > 0 && ph > 0 && pop.len == pw * ph * 4:
+		x0 := max(0, 0 - px); y0 := max(0, 0 - py); x1 := min(pw, w - px); y1 := min(ph, h - py)
+		if x1 > x0 && y1 > y0:
+			ffi::write(POP_MAP, pop)
+			ibar(COMP_IMG, 7, 7, 0x1000, 0x1000, 0x1000, 0x1000)
+			bic := zb(56); p64(bic, 0, ((y0 * pw + x0) * 4) as uint); p32(bic, 8, pw); p32(bic, 12, ph); p32(bic, 16, 1); p32(bic, 28, 1)
+			p32(bic, 32, px + x0); p32(bic, 36, py + y0); p32(bic, 44, x1 - x0); p32(bic, 48, y1 - y0); p32(bic, 52, 1)
+			vk_ccbi(CB, POP_BUF, COMP_IMG, 7, 1, pt(bic[..]))
+	ibar(COMP_IMG, 7, 6, 0x1000, 0x800, 0x1000, 0x1000)
+	out_cp := zb(56); p32(out_cp, 16, 1); p32(out_cp, 28, 1); p32(out_cp, 44, w); p32(out_cp, 48, h); p32(out_cp, 52, 1)
+	vk_ccib(CB, COMP_IMG, 6, OUT_BUF, 1, pt(out_cp[..]))
+	mb := zb(24); p32(mb, 0, 46); p32(mb, 16, 0x1000); p32(mb, 20, 0x2000)
+	vk_cpb(CB, 0x1000, 0x4000, 0, 1, pt(mb[..]), 0, 0, 0, 0)
+	cbl := zb(8); p64(cbl, 0, CB); si := zb(72); p32(si, 0, 4); p32(si, 40, 1); p64(si, 48, pt(cbl[..]))
+	ok := vk_ecb(CB) == 0 && vk_qs(QUEUE, 1, pt(si[..]), 0) == 0 && vk_qwi(QUEUE) == 0
+	vk_dimg(DEV, img, 0); vk_fm(DEV, mem, 0)
+	if ok { IMPORTS += 1 }
+	ok
+import_cef(info uint, pop const byte[:], px int, py int, pw int, ph int) bool:
+	if info == 0 { return false }
+	np := r32(info + CEF_AP_COUNT as uint)
+	if np <= 0 || np > 4 { return false }
+	fds int[>..] ~= []; strides int[>..] ~= []; offsets uint[>..] ~= []; sizes uint[>..] ~= []
+	for i np:
+		base := info + (CEF_AP_PLANES + i * CEF_AP_PLANE_SZ) as uint
+		strides.push(ru32(base + CEF_AP_STRIDE as uint))
+		offsets.push(ru64(base + CEF_AP_OFFSET as uint))
+		sizes.push(ru64(base + CEF_AP_SIZE as uint))
+		fds.push(r32(base + CEF_AP_FD as uint))
+	mod := ru64(info + CEF_AP_MOD as uint)
+	fmt := r32(info + CEF_AP_FMT as uint)
+	vw := r32(info + CEF_AP_VIS_W as uint); vh := r32(info + CEF_AP_VIS_H as uint)
+	cw := r32(info + CEF_AP_CODED_W as uint); ch := r32(info + CEF_AP_CODED_H as uint)
+	w := if vw > 0 { vw } else { cw }
+	h := if vh > 0 { vh } else { ch }
+	import_dmabuf(fds[..], strides[..], offsets[..], sizes[..], np, mod, fmt == 1, w, h, pop, px, py, pw, ph)
+export_test_dmabuf(w int, h int, bgra const byte[:], out_stride int&, out_size uint&, out_mod uint&) int:
+	if !init() || FN_GET_FD == 0 || bgra.len != w * h * 4 { return -1 }
+	ext_ci := zb(24); p32(ext_ci, 0, 1000072001); p32(ext_ci, 16, VK_HANDLE_DMABUF)
+	ici := zb(88); p32(ici, 0, 14); p64(ici, 8, pt(ext_ci[..])); p32(ici, 20, 1); p32(ici, 24, 44); p32(ici, 28, w); p32(ici, 32, h); p32(ici, 36, 1)
+	p32(ici, 40, 1); p32(ici, 44, 1); p32(ici, 48, 1); p32(ici, 52, 1); p32(ici, 56, 3); p32(ici, 80, 0); o := zb(8)
+	if vk_cimg(DEV, pt(ici[..]), 0, pt(o[..])) != 0 { return -1 }
+	img := g64(o[..], 0); rq := zb(24); vk_imr(DEV, img, pt(rq[..])); mt := mtype(gu32(rq[..], 16), [7, 1, 2 | 4, 0])
+	if mt < 0 { vk_dimg(DEV, img, 0); return -1 }
+	ded := zb(32); p32(ded, 0, 1000127001); p64(ded, 16, img)
+	exp := zb(24); p32(exp, 0, 1000072002); p64(exp, 8, pt(ded[..])); p32(exp, 16, VK_HANDLE_DMABUF)
+	mai := zb(32); p32(mai, 0, 5); p64(mai, 8, pt(exp[..])); p64(mai, 16, g64(rq[..], 0)); p32(mai, 24, mt)
+	if vk_am(DEV, pt(mai[..]), 0, pt(o[..])) != 0 { vk_dimg(DEV, img, 0); return -1 }
+	mem := g64(o[..], 0)
+	if vk_bim(DEV, img, mem, 0) != 0 { vk_dimg(DEV, img, 0); vk_fm(DEV, mem, 0); return -1 }
+	sr := zb(12); p32(sr, 0, 1); sl := zb(40); vk_igsr(DEV, img, pt(sr[..]), pt(sl[..]))
+	out_stride = g64(sl[..], 16) as int; out_size = g64(rq[..], 0); out_mod = 0
+	sb ~= 0 as uint; sm ~= 0 as uint; smap ~= 0 as uint
+	if !alloc_host_buf(bgra.len, 1, sb, sm, smap) { vk_dimg(DEV, img, 0); vk_fm(DEV, mem, 0); return -1 }
+	ffi::write(smap, bgra); vk_rcb(CB, 0); bgi := zb(32); p32(bgi, 0, 42); p32(bgi, 16, 1); vk_bcb(CB, pt(bgi[..]))
+	ibar(img, 0, 7, 0, 0x1000, 1, 0x1000)
+	bic := zb(56); p32(bic, 16, 1); p32(bic, 28, 1); p32(bic, 44, w); p32(bic, 48, h); p32(bic, 52, 1)
+	vk_ccbi(CB, sb, img, 7, 1, pt(bic[..])); ibar(img, 7, 1, 0x1000, 0x800, 0x1000, 0x10000)
+	cbl := zb(8); p64(cbl, 0, CB); si := zb(72); p32(si, 0, 4); p32(si, 40, 1); p64(si, 48, pt(cbl[..]))
+	vk_ecb(CB); vk_qs(QUEUE, 1, pt(si[..]), 0); vk_qwi(QUEUE)
+	vk_db(DEV, sb, 0); vk_fm(DEV, sm, 0)
+	gfi := zb(32); p32(gfi, 0, 1000074002); p64(gfi, 16, mem); p32(gfi, 24, VK_HANDLE_DMABUF); fdo := zb(4); p32(fdo, 0, -1)
+	rc := cc3(FN_GET_FD as! int, DEV as! int, pt(gfi[..]) as! int, pt(fdo[..]) as! int) & 0xFFFFFFFF
+	fd := if rc == 0 { g32(fdo[..], 0) } else { -1 }
+	vk_dimg(DEV, img, 0); vk_fm(DEV, mem, 0); fd
+frame_bytes() byte[>..]: if OUT_MAP != 0 && OUT_W > 0 && OUT_H > 0 { ffi::bytes(OUT_MAP, OUT_W * OUT_H * 4) } else { zb(0) }
+read_frame_into(dst byte[:]): if OUT_MAP != 0 && dst.len == OUT_W * OUT_H * 4 { ffi::read(OUT_MAP, dst) }
+close_fd(fd int): if fd >= 0 { c_close(fd as i32) }
+shutdown():
+	if ST == 0 { return }
+	free_target()
+	if CPOOL != 0 { vk_dcpool(DEV, CPOOL, 0); CPOOL = 0; CB = 0 }
+	if DEV != 0 { vk_dd(DEV, 0); DEV = 0; QUEUE = 0 }
+	if INST != 0 { vk_di(INST, 0); INST = 0 }
+	ST = 0

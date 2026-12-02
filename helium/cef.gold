@@ -1,9 +1,9 @@
 into cef.he
 lang he
 namespace cef
-use std, ffi, os
-
+use std, ffi, os, math
 ```he
+use dmabuf_vk
 extern "libcef.so" {
 	cef_execute_process(args uint, app uint, si uint) i32 = "cef_execute_process";
 	cef_initialize(args uint, settings uint, app uint, si uint) i32 = "cef_initialize";
@@ -32,6 +32,8 @@ SET_LOC := 312
 SET_BG := 344
 WIN_SIZE := 88
 WIN_WINDOWLESS := 56
+WIN_SHARED_TEX := 60
+WIN_EXT_BEGIN := 64
 WIN_STYLE := 80
 STYLE_ALLOY := 2
 BRS_SIZE := 264
@@ -48,6 +50,7 @@ RH_SCREEN_INFO := 72
 RH_POPUP_SHOW := 80
 RH_POPUP_SIZE := 88
 RH_PAINT := 96
+RH_ACCEL_PAINT := 104
 LS_SIZE := 88
 LS_BEFORE_POPUP := 40
 LS_AFTER_CREATED := 64
@@ -107,6 +110,14 @@ var PAGE_W int = 0
 var PAGE_H int = 0
 var DIRTY bool = false
 var PAINTS int = 0
+var ACCEL_ON bool = false
+var ACCEL_USED bool = false
+var ACCEL_PAINTS int = 0
+var LOAD_DONE_NS int = 0
+var LAST_URL byte[>..] = []
+var HELIUM_URL byte[>..] = []
+var HELIUM_NEW bool = false
+var EMPTY_POP byte[>..] = []
 var POPUP byte[>..] = []
 var POP_X int = 0
 var POP_Y int = 0
@@ -122,10 +133,7 @@ var CAN_BACK bool = false
 var CAN_FORWARD bool = false
 cz(s const byte[:]) uint:
 	if HOLD.len == 0 { HOLD.reserve(1048576) }
-	o := HOLD.len
-	HOLD.append(s)
-	HOLD.push(0)
-	ffi::ptr(HOLD[o..])
+	o := HOLD.len; HOLD.append(s); HOLD.push(0); ffi::ptr(HOLD[o..])
 put8(b byte[>..]&, off int, v uint): for i 8 { b[off + i] = ((v >> (8 * i) as uint) & 255) as! byte }
 put4(b byte[>..]&, off int, v int): for i 4 { b[off + i] = ((v >> (8 * i)) & 255) as! byte }
 poke4(p uint, v int): b byte[>..] ~= [0, 0, 0, 0]; put4(b, 0, v); ffi::write(p, b[..])
@@ -134,76 +142,261 @@ peek8(p uint) uint: b := ffi::bytes(p, 8); v ~= 0 as uint; for i 8 { v |= (b[i] 
 vt(obj uint, off int) uint: peek8(obj + off as uint)
 rel(obj uint): if obj != 0 { c_call<i32>(vt(obj, B_RELEASE), obj) }
 set_str(slot uint, s const byte[:]): cef_utf8_to_16(cz(s), s.len as uint, slot)
+is_he_scheme(u const byte[:]) bool: u.len >= 9 && u[..9] == "helium:\x2F\x2F"
+wrap_url(u const byte[:]) byte[>..]:
+	out byte[>..] ~= []
+	if is_he_scheme(u):
+		HELIUM_URL.clear(); HELIUM_URL.append(u); HELIUM_NEW = true
+		out.append("data:text/html,<html><head><title>Helium Vulkan Ring</title></head><body style='margin:0;background:rgb(13,17,23);color:rgb(126,231,135);font:14px monospace;padding:17px'>Amni-Browse Zero-WebGPU Native Vulkan Ring Active (")
+		out.append(u)
+		out.append(")</body></html>")
+	else: out.append(u)
+	out
+tab_of(browser uint) int:
+	id := c_call<i32>(vt(browser, BR_ID), browser)
+	for t, i TAB_IDS:
+		if t == id { return i }
+	-1
+is_active(browser uint) bool: tab_of(browser) == ACTIVE
+ref_add(obj uint): return
+ref_release(obj uint) i32: 0
+ref_one(obj uint) i32: 1
+none(obj uint) uint: 0
+base(b byte[>..]&, size int):
+	b.clear(); b.resize(size, 0); put8(b, 0, size as uint)
+	put8(b, 8, c_callback(ref_add)); put8(b, 16, c_callback(ref_release)); put8(b, 24, c_callback(ref_one)); put8(b, 32, c_callback(ref_one))
+	stub := c_callback(none); o ~= 40
+	while o + 8 <= size { put8(b, o, stub); o += 8 }
+get_render(obj uint) uint: ffi::ptr(RENDER[..])
+get_life(obj uint) uint: ffi::ptr(LIFE[..])
+get_display(obj uint) uint: ffi::ptr(DISPLAY[..])
+get_load(obj uint) uint: ffi::ptr(LOAD[..])
+view_rect(obj uint, browser uint, rect uint):
+	poke4(rect, 0); poke4(rect + 4, 0); poke4(rect + 8, VIEW_W); poke4(rect + 12, VIEW_H); rel(browser)
+screen_info(obj uint, browser uint, info uint) i32:
+	poke4(info + 8, f32_bits(SCALE) as int); poke4(info + 12, 24); poke4(info + 16, 8); poke4(info + 20, 0)
+	poke4(info + 24, 0); poke4(info + 28, 0); poke4(info + 32, VIEW_W); poke4(info + 36, VIEW_H)
+	poke4(info + 40, 0); poke4(info + 44, 0); poke4(info + 48, VIEW_W); poke4(info + 52, VIEW_H)
+	rel(browser); 1
+popup_show(obj uint, browser uint, show i32):
+	POP_SHOWN = show != 0
+	if !POP_SHOWN { DIRTY = true }
+	rel(browser)
+popup_size(obj uint, browser uint, rect uint):
+	s real := SCALE; x real := peek4(rect); y real := peek4(rect + 4); w real := peek4(rect + 8); h real := peek4(rect + 12)
+	POP_X = round(x * s) as int; POP_Y = round(y * s) as int; POP_W = round(w * s) as int; POP_H = round(h * s) as int
+	rel(browser)
+draw_popup():
+	if !POP_SHOWN || POPUP.len == 0 || POPUP.len != POP_W * POP_H * 4 { return }
+	x0 := max(0, 0 - POP_X); x1 := min(POP_W, PAGE_W - POP_X)
+	if x1 <= x0 { return }
+	for row POP_H:
+		y := POP_Y + row
+		if y >= 0 && y < PAGE_H:
+			d := (y * PAGE_W + POP_X + x0) * 4; s := (row * POP_W + x0) * 4
+			for k (x1 - x0) * 4 { PAGE[d + k] = POPUP[s + k] }
+paint(obj uint, browser uint, kind i32, nrects uint, rects uint, buffer uint, width i32, height i32):
+	if !is_active(browser) { rel(browser); return }
+	PAINTS += 1; ACCEL_USED = false
+	w int := width; h int := height; n := w * h * 4
+	if kind == 0:
+		if PAGE.len != n { PAGE.resize(n, 0) }
+		PAGE_W = w; PAGE_H = h; ffi::read(buffer, PAGE[..]); draw_popup(); DIRTY = true
+	else if kind == 1:
+		POPUP.resize(n, 0); POP_W = w; POP_H = h; ffi::read(buffer, POPUP[..]); draw_popup(); DIRTY = true
+	rel(browser)
+fallback_sw():
+	if !ACCEL_ON { return }
+	ACCEL_ON = false; ACCEL_USED = false
+	put4(WININFO, WIN_SHARED_TEX, 0); put4(BRSET, BRS_RATE, 60)
+	old := BROWSER
+	if LAST_URL.len > 0 { u := copy(LAST_URL); open(u[..]) }
+	if old != 0:
+		h := c_call<uint>(vt(old, BR_HOST), old)
+		if h != 0 { c_call<i32>(vt(h, H_CLOSE), h, 1 as i32); rel(h) }
+accel_paint(obj uint, browser uint, kind i32, nrects uint, rects uint, info uint):
+	if !is_active(browser) { rel(browser); return }
+	if kind == 0:
+		pop := if POP_SHOWN { POPUP[..] } else { EMPTY_POP[..] }
+		if dmabuf_vk::import_cef(info, pop, POP_X, POP_Y, POP_W, POP_H):
+			w := dmabuf_vk::OUT_W; h := dmabuf_vk::OUT_H; n := w * h * 4
+			if PAGE.len != n { PAGE.resize(n, 0) }
+			dmabuf_vk::read_frame_into(PAGE[..])
+			PAGE_W = w; PAGE_H = h; PAINTS += 1; ACCEL_PAINTS += 1; ACCEL_USED = true; DIRTY = true
+		else: fallback_sw()
+	else if kind == 1:
+		if dmabuf_vk::import_cef(info, EMPTY_POP[..], 0, 0, 0, 0):
+			pw := dmabuf_vk::OUT_W; ph := dmabuf_vk::OUT_H; POPUP.resize(pw * ph * 4, 0)
+			dmabuf_vk::read_frame_into(POPUP[..]); POP_W = pw; POP_H = ph; host_flag(H_INVALIDATE, 0 as i32)
+	rel(browser)
+set_title(i int, s const byte[:]):
+	old byte[>..][>..] ~= []
+	for t TITLES { old.push(t) }
+	TITLES.clear()
+	for t, k old { TITLES.push(if k == i { s } else { t[..] }) }
+after_created(obj uint, browser uint):
+	TABS.push(browser); TAB_IDS.push(c_call<i32>(vt(browser, BR_ID), browser))
+	empty byte[>..] ~= []; TITLES.push(empty); select(TABS.len - 1)
+host_flag(off int, v i32):
+	h := host()
+	if h != 0 { c_call<i32>(vt(h, off), h, v); rel(h) }
+select(i int):
+	if i < 0 || i >= TABS.len { return }
+	if BROWSER != 0 && ACTIVE != i { host_flag(H_HIDDEN, 1 as i32) }
+	ACTIVE = i; BROWSER = TABS[i]; POP_SHOWN = false
+	host_flag(H_HIDDEN, 0 as i32); call_host(H_RESIZED); host_flag(H_INVALIDATE, 0 as i32); focus(true)
+	TITLE.clear()
+	for t, k TITLES:
+		if k == i { TITLE.append(t) }
+	TITLE_NEW = true
+cycle(step int):
+	n := TABS.len
+	if n >= 2 { select((ACTIVE + step + n) % n) }
+before_close(obj uint, browser uint):
+	CLOSED_N += 1
+	if CLOSED_N >= TABS.len { CLOSED = true }
+	rel(browser)
+before_popup(obj uint, browser uint, frame uint, popup_id i32, target_url uint) i32:
+	s := read_str(target_url); PENDING.clear(); PENDING.append(s); rel(browser); rel(frame); 1
+address_change(obj uint, browser uint, frame uint, url uint):
+	if is_active(browser):
+		s := read_str(url); URL.clear(); URL.append(s)
+		if is_he_scheme(s[..]) { HELIUM_URL.clear(); HELIUM_URL.append(s[..]); HELIUM_NEW = true }
+	rel(browser); rel(frame)
+title_change(obj uint, browser uint, title uint):
+	s := read_str(title); i := tab_of(browser)
+	if i >= 0:
+		set_title(i, s[..])
+		if i == ACTIVE { TITLE.clear(); TITLE.append(s); TITLE_NEW = true }
+	rel(browser)
+loading_change(obj uint, browser uint, loading i32, back i32, forward i32):
+	if is_active(browser):
+		LOADING = loading != 0; CAN_BACK = back != 0; CAN_FORWARD = forward != 0
+		if !LOADING && LOAD_DONE_NS == 0 { LOAD_DONE_NS = clock_ns() }
+	rel(browser)
+read_str(p uint) byte[>..]:
+	out byte[>..] ~= []
+	if p != 0:
+		data := peek8(p); n := peek8(p + 8); TMP.clear(); TMP.resize(24, 0); slot := ffi::ptr(TMP[..])
+		cef_utf16_to_8(data, n, slot); text := ffi::bytes(peek8(slot), peek8(slot + 8) as int); out.append(text); cef_utf8_clear(slot)
+	out
+exe_path() const byte[:]:
+	if EXE.len == 0:
+		buf byte[>..] ~= []; buf.resize(4096, 0)
+		n := c_readlink(cz("/proc/self/exe"), ffi::ptr(buf[..]), 4096)
+		if n > 0 { EXE.append(buf[..n]) } else { arg(0, EXE) }
+	EXE[..]
+push_arg_ptr(v uint): o := ARGV.len; ARGV.resize(o + 8, 0); put8(ARGV, o, v)
+seal_args(): put4(ARGS, 0, ARGV.len / 8 - 1); put8(ARGS, 8, ffi::ptr(ARGV[..]))
+fill_args():
+	ARGS.clear(); ARGS.resize(16, 0); ARGV.clear(); ARGV.reserve(65536)
+	for i arg_count() { a byte[>..] ~= []; arg(i, a); push_arg_ptr(cz(a[..])) }
+	push_arg_ptr(0); seal_args()
+add_arg(s const byte[:]): put8(ARGV, ARGV.len - 8, cz(s)); push_arg_ptr(0); seal_args()
+boot():
+	cef_api_hash(API as i32, 0); fill_args()
+	code := cef_execute_process(ffi::ptr(ARGS[..]), 0, 0)
+	if code >= 0 { c_exit(code as i32) }
+cef_dir() byte[>..]:
+	out byte[>..] ~= []
+	if !env("HELIUM_CEF_DIR", out) || out.len == 0 { out.clear(); env("HOME", out); out.append("/.cache/hc/cef-152-linux64") }
+	out
+profile_dir() byte[>..]:
+	out byte[>..] ~= []
+	if !env("XDG_CACHE_HOME", out) || out.len == 0 { out.clear(); env("HOME", out); out.append("/.cache") }
+	make_dir(out[..]); out.append("/amni-browse-helium"); make_dir(out[..]); out
+view_size(width int, height int, scale f32):
+	s real := scale; w real := width; h real := height
+	VIEW_W = max(round(w / s) as int, 1); VIEW_H = max(round(h / s) as int, 1)
+start(url const byte[:], width int, height int, scale f32) bool:
+	if STARTED { return true }
+	SCALE = scale; view_size(width, height, scale)
+	sw byte[>..] ~= []
+	want_accel := !(env("AMNI_CEF_SW", sw) && sw[..] == "1")
+	ACCEL_ON = want_accel && dmabuf_vk::init()
+	add_arg("--no-first-run"); add_arg("--no-default-browser-check"); add_arg("--disable-extensions"); add_arg("--no-zygote"); add_arg("--ozone-platform=x11")
+	if ACCEL_ON { add_arg("--enable-gpu-rasterization"); add_arg("--enable-native-gpu-memory-buffers"); add_arg("--ignore-gpu-blocklist") }
+	add_arg("--disable-accelerated-video-decode")
+	add_arg("--disable-features=VaapiVideoDecoder,VaapiVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxGL,VaapiIgnoreDriverChecks")
+	SETTINGS.clear(); SETTINGS.resize(SET_SIZE, 0); put8(SETTINGS, 0, SET_SIZE as uint)
+	put4(SETTINGS, SET_NO_SANDBOX, 1); put4(SETTINGS, SET_WINDOWLESS, 1); put4(SETTINGS, SET_LOG, 3); put4(SETTINGS, SET_BG, 4294967295)
+	at := ffi::ptr(SETTINGS[..]); set_str(at + SET_SUBPROC as uint, exe_path())
+	profile := profile_dir(); set_str(at + SET_ROOT_CACHE as uint, profile[..])
+	res := cef_dir(); set_str(at + SET_RES as uint, res[..])
+	loc := cef_dir(); loc.append("/locales"); set_str(at + SET_LOC as uint, loc[..])
+	if cef_initialize(ffi::ptr(ARGS[..]), at, 0, 0) == 0 { return false }
+	base(RENDER, RH_SIZE)
+	put8(RENDER, RH_VIEW_RECT, c_callback(view_rect)); put8(RENDER, RH_SCREEN_INFO, c_callback(screen_info))
+	put8(RENDER, RH_POPUP_SHOW, c_callback(popup_show)); put8(RENDER, RH_POPUP_SIZE, c_callback(popup_size))
+	put8(RENDER, RH_PAINT, c_callback(paint)); put8(RENDER, RH_ACCEL_PAINT, c_callback(accel_paint))
+	base(LIFE, LS_SIZE); put8(LIFE, LS_BEFORE_POPUP, c_callback(before_popup)); put8(LIFE, LS_AFTER_CREATED, c_callback(after_created)); put8(LIFE, LS_BEFORE_CLOSE, c_callback(before_close))
+	base(DISPLAY, DH_SIZE); put8(DISPLAY, DH_ADDRESS, c_callback(address_change)); put8(DISPLAY, DH_TITLE, c_callback(title_change))
+	base(LOAD, LH_SIZE); put8(LOAD, LH_LOADING, c_callback(loading_change))
+	base(CLIENT, CLIENT_SIZE); put8(CLIENT, CL_DISPLAY, c_callback(get_display)); put8(CLIENT, CL_LIFE, c_callback(get_life)); put8(CLIENT, CL_LOAD, c_callback(get_load)); put8(CLIENT, CL_RENDER, c_callback(get_render))
+	WININFO.clear(); WININFO.resize(WIN_SIZE, 0); put8(WININFO, 0, WIN_SIZE as uint); put4(WININFO, WIN_WINDOWLESS, 1)
+	put4(WININFO, WIN_SHARED_TEX, if ACCEL_ON { 1 } else { 0 }); put4(WININFO, WIN_STYLE, STYLE_ALLOY)
+	BRSET.clear(); BRSET.resize(BRS_SIZE, 0); put8(BRSET, 0, BRS_SIZE as uint); put4(BRSET, BRS_RATE, if ACCEL_ON { 177 } else { 60 }); put4(BRSET, BRS_BG, 4294967295)
+	STARTED = true; open(url)
+open(url const byte[:]) bool:
+	LAST_URL.clear(); LAST_URL.append(url)
+	eff := wrap_url(url)
+	if URLSTR.len == 0 { URLSTR.resize(24, 0) }
+	slot := ffi::ptr(URLSTR[..]); set_str(slot, eff[..])
+	cef_create(ffi::ptr(WININFO[..]), ffi::ptr(CLIENT[..]), slot, ffi::ptr(BRSET[..]), 0, 0) != 0
+pump():
+	if STARTED { cef_do_message_loop_work() }
+	if ACCEL_ON && PAINTS == 0 && LOAD_DONE_NS > 0 && clock_ns() - LOAD_DONE_NS > 700000000 { LOAD_DONE_NS = 0; fallback_sw() }
+	if PENDING.len > 0 && BROWSER != 0 { load(PENDING[..]); PENDING.clear() }
+host() uint: if BROWSER == 0 { 0 as uint } else { c_call<uint>(vt(BROWSER, BR_HOST), BROWSER) }
+call_host(off int):
+	h := host()
+	if h != 0 { c_call<i32>(vt(h, off), h); rel(h) }
+mods(shift bool, ctrl bool, alt bool, gui bool, buttons int) int:
+	(if shift { 2 } else { 0 }) | (if ctrl { 4 } else { 0 }) | (if alt { 8 } else { 0 }) | (if gui { 128 } else { 0 }) | (if (buttons & 1) != 0 { 16 } else { 0 }) | (if (buttons & 2) != 0 { 32 } else { 0 }) | (if (buttons & 4) != 0 { 64 } else { 0 })
+mouse_event(x int, y int, flags int) uint:
+	s real := SCALE; px real := x; py real := y
+	EV.clear(); EV.resize(12, 0); put4(EV, 0, floor(px / s) as int); put4(EV, 4, floor(py / s) as int); put4(EV, 8, flags); ffi::ptr(EV[..])
+mouse_move(x int, y int, flags int):
+	h := host()
+	if h != 0 { ev := mouse_event(x, y, flags); c_call<i32>(vt(h, H_MOVE), h, ev, 0 as i32); rel(h) }
+mouse_button(x int, y int, button int, down bool, clicks int, flags int):
+	if button < 1 || button > 3 { return }
+	h := host()
+	if h != 0 { ev := mouse_event(x, y, flags); up i32 := if down { 0 } else { 1 }; c_call<i32>(vt(h, H_CLICK), h, ev, (button - 1) as i32, up, clicks as i32); rel(h) }
+wheel(x int, y int, dx real, dy real, flags int):
+	h := host()
+	if h != 0 { ev := mouse_event(x, y, flags); c_call<i32>(vt(h, H_WHEEL), h, ev, round(dx * 120.0) as i32, round(dy * 120.0) as i32); rel(h) }
+key(kind int, vk int, native int, flags int, ch int):
+	h := host()
+	if h != 0:
+		k byte[>..] ~= []; k.resize(KEY_SIZE, 0); put8(k, 0, KEY_SIZE as uint)
+		put4(k, 8, kind); put4(k, 12, flags); put4(k, 16, vk); put4(k, 20, native); put4(k, 24, 0)
+		lo := (ch & 255) as! byte; hi := ((ch >> 8) & 255) as! byte; k[28] = lo; k[29] = hi; k[30] = lo; k[31] = hi; put4(k, 32, 0)
+		c_call<i32>(vt(h, H_KEY), h, ffi::ptr(k[..])); rel(h)
+focus(on bool):
+	h := host()
+	if h != 0 { v i32 := if on { 1 } else { 0 }; c_call<i32>(vt(h, H_FOCUS), h, v); rel(h) }
+resize(width int, height int, scale f32):
+	view_size(width, height, scale)
+	if scale != SCALE { SCALE = scale; call_host(H_SCREEN_CHANGED) }
+	call_host(H_RESIZED)
+load(url const byte[:]):
+	if BROWSER == 0 { return }
+	LAST_URL.clear(); LAST_URL.append(url); eff := wrap_url(url)
+	f := c_call<uint>(vt(BROWSER, BR_MAIN_FRAME), BROWSER)
+	if f != 0 { slot := ffi::ptr(URLSTR[..]); set_str(slot, eff[..]); c_call<i32>(vt(f, FR_LOAD_URL), f, slot); rel(f) }
+call_browser(off int): if BROWSER != 0 { c_call<i32>(vt(BROWSER, off), BROWSER) }
+back(): call_browser(BR_BACK)
+forward(): call_browser(BR_FORWARD)
+reload(): call_browser(BR_RELOAD)
+stop():
+	if !STARTED { return }
+	for b TABS:
+		h := c_call<uint>(vt(b, BR_HOST), b)
+		if h != 0 { c_call<i32>(vt(h, H_CLOSE), h, 1 as i32); rel(h) }
+	begun := clock()
+	while !CLOSED && clock() - begun < 2.0 { pump(); sleep_ms(7) }
+	for b TABS { rel(b) }
+	TABS.clear(); TAB_IDS.clear(); TITLES.clear(); BROWSER = 0
+	cef_shutdown(); dmabuf_vk::shutdown(); STARTED = false
 ```
-
-The callbacks below are handed to CEF with `c_callback` and called by CEF on its UI thread, which is the thread that runs `pump`; the four reference-count callbacks may be called on any thread, so they only return constants. Every handler that receives a browser or frame address releases it with `rel` before returning, except `after_created`, which keeps its browser in `TABS`. Each tab is one off-screen browser; `TABS`, `TAB_IDS` and `TITLES` hold its browser address, CEF identifier and page title at the same index, `ACTIVE` is the index of the tab on screen and `BROWSER` its browser, or 0 before the first tab exists. `tab_of(browser)` returns the index whose identifier matches the one the browser function at `BR_ID` gives as an i32, or -1. `is_active(browser)` is whether `tab_of` gives `ACTIVE`. Every 4-byte integer write into CEF memory uses `poke4`, every read uses `peek4`, and pointer reads use `peek8`.
-
-`ref_add(obj)` does nothing. `ref_release(obj)` returns 0. `ref_one(obj)` returns 1. `none(obj)` returns 0 as an unsigned address; it stands in for every handler and getter this module does not implement.
-
-`base(b, size)` sizes the byte array to `size` zero bytes, writes `size` at offset 0 with `put8`, writes the addresses of `ref_add`, `ref_release`, `ref_one` and `ref_one` again at offsets 8, 16, 24 and 32, then fills every 8-byte slot from offset 40 up to the end with the address of `none`.
-
-`get_render(obj)`, `get_life(obj)`, `get_display(obj)` and `get_load(obj)` return the addresses of `RENDER`, `LIFE`, `DISPLAY` and `LOAD`.
-
-`view_rect(obj, browser, rect)` writes 0, 0, `VIEW_W` and `VIEW_H` as the four 4-byte integers at the rect address, releases the browser and returns nothing.
-
-`screen_info(obj, browser, info)` writes the bits of `SCALE` from `f32_bits` at offset 8, 24 at offset 12, 8 at offset 16, 0 at offset 20, then the rect 0, 0, `VIEW_W`, `VIEW_H` at offset 24 and again at offset 40, releases the browser and returns 1 as an i32.
-
-`popup_show(obj, browser, show)` sets `POP_SHOWN` to whether `show` is nonzero, marks `DIRTY` when it hides so the next view paint clears it, and releases the browser.
-
-`popup_size(obj, browser, rect)` reads the popup's x, y, width and height from the rect, stores them in device pixels by multiplying each by `SCALE` and rounding into `POP_X`, `POP_Y`, `POP_W` and `POP_H`, and releases the browser.
-
-`paint(obj, browser, kind, nrects, rects, buffer, width, height)` takes `kind`, `width` and `height` as i32 and the rest as unsigned addresses. It ignores paints from tabs that are not active, only releasing the browser. It counts the call in `PAINTS`. For kind 0 (the view) it resizes `PAGE` to width times height times 4 bytes when the size changed, records `PAGE_W` and `PAGE_H`, copies the buffer into `PAGE` with `ffi::read`, then draws the popup over it when `POP_SHOWN` and `POPUP` holds a popup image. For kind 1 (a popup such as an open select box) it copies the buffer into `POPUP`, sized width times height times 4, then draws it over `PAGE`. Drawing the popup copies it row by row into `PAGE` at `POP_X` and `POP_Y`, clipped to the page. Either kind sets `DIRTY`, and the browser is released.
-
-`after_created(obj, browser)` appends the browser to `TABS`, its identifier to `TAB_IDS` and an empty title to `TITLES`, then shows the new tab with `select`.
-
-`select(i)` shows tab `i` when it exists. When another tab is on screen it hides that one by calling the host function at `H_HIDDEN` with 1. It then sets `ACTIVE` and `BROWSER`, hides the popup, calls the host function at `H_HIDDEN` with 0, then `H_RESIZED`, then `H_INVALIDATE` with 0 so CEF paints the whole view, gives it keyboard focus with `focus(true)`, and copies the tab's title into `TITLE` with `TITLE_NEW` set. `cycle(step)` selects the tab `step` places after the active one when there are at least two tabs, wrapping around both ends: the index is `ACTIVE` plus `step` plus the tab count, modulo the tab count.
-
-`before_close(obj, browser)` counts the closed tab in `CLOSED_N`, sets `CLOSED` once every tab has closed, and releases the browser.
-
-`before_popup(obj, browser, frame, popup_id, target_url)` copies the target url with `read_str` into `PENDING` so `pump` opens it in this view, releases the browser and the frame, and returns 1 as an i32 so CEF opens no window of its own.
-
-`address_change(obj, browser, frame, url)` stores the url text in `URL` when the browser's tab is active and releases the browser and the frame.
-
-`title_change(obj, browser, title)` stores the title text in that tab's `TITLES` entry; when the tab is active it also copies it into `TITLE` and sets `TITLE_NEW`. It releases the browser.
-
-`loading_change(obj, browser, loading, back, forward)` records whether each of the three is nonzero in `LOADING`, `CAN_BACK` and `CAN_FORWARD` when the browser's tab is active and releases the browser.
-
-`read_str(p)` returns the UTF-8 text of the CEF string at address `p`: empty when `p` is 0; otherwise its UTF-16 data address is the 8 bytes at `p` and its length the 8 bytes after, converted with `cef_utf16_to_8` into a 24-byte `TMP` buffer whose first 8 bytes are then the UTF-8 address and the next 8 its length, copied out with `ffi::bytes` before `cef_utf8_clear` frees it.
-
-`exe_path()` returns this program's absolute path, read once with `c_readlink` of "/proc/self/exe" into a 4096-byte buffer and cached in `EXE`, falling back to argument 0.
-
-`fill_args()` builds the C argument list in `ARGS` (16 bytes: the count as a 4-byte integer at offset 0 and the address of `ARGV` at offset 8) where `ARGV` holds one 8-byte C string address from `cz` for each program argument followed by a zero address. `add_arg(s)` appends one more switch to it the same way, keeping the trailing zero and raising the count.
-
-`boot()` must be the first call of every process: it calls `cef_api_hash` with `API` and 0, fills the arguments, and runs `cef_execute_process` with no app; when that returns 0 or more this is one of CEF's helper processes, so it exits with that code through `c_exit`.
-
-`cef_dir()` is the environment variable "HELIUM_CEF_DIR" when set and not empty, else the home directory joined with ".cache/hc/cef-152-linux64". `profile_dir()` is "XDG_CACHE_HOME" (or the home directory joined with ".cache") joined with "amni-browse-helium", created when missing along with its parent.
-
-`start(url, width, height, scale)` starts CEF once and creates one off-screen browser; it returns whether CEF initialized and the browser request was sent. It stores `SCALE` and the view size in device-independent pixels, `VIEW_W` and `VIEW_H`, as the pixel size divided by the scale and rounded, at least 1. It adds the switches "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--no-zygote", "--ozone-platform=x11", "--disable-accelerated-video-decode" and "--disable-features=VaapiVideoDecoder,VaapiVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxGL,VaapiIgnoreDriverChecks" (video is always decoded on the CPU). It fills `SETTINGS` with `SET_SIZE` zero bytes and `SET_SIZE` at offset 0 as 8 bytes, then 1 at `SET_NO_SANDBOX`, 1 at `SET_WINDOWLESS`, 3 at `SET_LOG` and 0xFFFFFFFF at `SET_BG`, all as 4-byte integers, and the strings `exe_path()` at `SET_SUBPROC`, `profile_dir()` at `SET_ROOT_CACHE`, `cef_dir()` at `SET_RES` and `cef_dir()` joined with "locales" at `SET_LOC`, each written with `set_str` at the buffer's address plus the offset. It calls `cef_initialize` with the arguments, the settings and no app, returning false when that gives 0. It builds `RENDER` with `base` of `RH_SIZE` and the addresses of `view_rect`, `screen_info`, `popup_show`, `popup_size` and `paint` at their `RH_` offsets; `LIFE` with `LS_SIZE` and `before_popup`, `after_created` and `before_close`; `DISPLAY` with `DH_SIZE` and `address_change` and `title_change`; `LOAD` with `LH_SIZE` and `loading_change`; and `CLIENT` with `CLIENT_SIZE` and `get_display`, `get_life`, `get_load` and `get_render` at `CL_DISPLAY`, `CL_LIFE`, `CL_LOAD` and `CL_RENDER`. `WININFO` is `WIN_SIZE` zero bytes with `WIN_SIZE` at offset 0, 1 at `WIN_WINDOWLESS` and `STYLE_ALLOY` at `WIN_STYLE`. `BRSET` is `BRS_SIZE` zero bytes with `BRS_SIZE` at offset 0, 60 at `BRS_RATE` and 0xFFFFFFFF at `BRS_BG`. It sets `STARTED` and returns whether `open(url)` succeeded.
-
-`open(url)` asks CEF for one more tab showing the url and returns whether the request was sent: it writes the url into the 24-byte `URLSTR` string slot and calls `cef_create` with the window info, the client, the url slot, the browser settings and two zero addresses, succeeding when that gives a nonzero result. The tab appears through `after_created`.
-
-`pump()` does CEF's pending work once with `cef_do_message_loop_work` when `STARTED`, then, when `PENDING` holds a url and there is a browser, loads it with `load` and clears it.
-
-`host()` returns the browser's host from the function at `BR_HOST` in the browser, or 0 without a browser; whoever calls it releases the host with `rel`.
-
-`call_host(off)` runs the host function at that offset with only the host, for the ones that take nothing else.
-
-`mods(shift, ctrl, alt, gui, buttons)` returns CEF's event flags: 2 for shift, 4 for ctrl, 8 for alt and 128 for gui, plus 16, 32 and 64 when bits 1, 2 and 4 of `buttons` (left, middle, right) are set.
-
-`mouse_event(x, y, flags)` fills `EV` with 12 bytes, the x and y in device-independent pixels (the pixel position divided by `SCALE`, rounded down) and the flags, each as a 4-byte integer, and returns its address.
-
-`mouse_move(x, y, flags)` sends a move through the host function at `H_MOVE` with the event address and 0 for mouse-leave.
-
-`mouse_button(x, y, button, down, clicks, flags)` sends a click through `H_CLICK` with the event address, CEF's button type (0 left, 1 middle, 2 right for SDL buttons 1, 2 and 3; other buttons are ignored), 1 when released or 0 when pressed, and the click count.
-
-`wheel(x, y, dx, dy, flags)` sends the scroll through `H_WHEEL` with the event address and the two deltas, each the wheel amount times 120, rounded, as i32.
-
-`key(kind, vk, native, flags, ch)` fills a `KEY_SIZE`-byte key event with `KEY_SIZE` as 8 bytes at offset 0, the kind (0 raw key down, 2 key up, 3 character) at 8, the flags at 12, `vk` at 16, `native` at 20, 0 at 24, the character as 2 bytes at 28 and again at 30, and 0 at 32, and sends it through `H_KEY`.
-
-`focus(on)` calls the host function at `H_FOCUS` with 1 or 0.
-
-`resize(width, height, scale)` recomputes `VIEW_W` and `VIEW_H` like `start` does; when the scale changed it stores it and calls the host function at `H_SCREEN_CHANGED`; then it calls the one at `H_RESIZED`. Hidden tabs pick up the new size when `select` shows them.
-
-`load(url)` gets the browser's main frame from `BR_MAIN_FRAME`, writes the url into the 24-byte `URLSTR` slot with `set_str`, calls the frame function at `FR_LOAD_URL` with that slot, and releases the frame. `back()`, `forward()` and `reload()` call the browser functions at `BR_BACK`, `BR_FORWARD` and `BR_RELOAD` when there is a browser.
-
-`stop()` does nothing unless `STARTED`. It asks every tab's host to close through `H_CLOSE` with 1 to force it, pumps every 7 ms until `CLOSED` or 2 seconds pass, releases every tab's browser, empties `TABS`, `TAB_IDS` and `TITLES`, clears `BROWSER`, calls `cef_shutdown` and clears `STARTED`.
